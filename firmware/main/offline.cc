@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -187,24 +189,66 @@ std::string BuildRequest(const std::string& now_text, const std::string& history
     return body;
 }
 
+bool EmptyValue(const cJSON* v) {
+    return v == nullptr || cJSON_IsNull(v) || (cJSON_IsString(v) && v->valuestring[0] == '\0');
+}
+
+// DeepSeek V4.1-Flash-1214 起会并行调用工具：一句话里的几件事可能拆成几次 respond。和后端 llm._merge_results
+// 一样合成一个：一模一样的只算一次；列表接起来；回复按顺序拼（重复的去掉）；其他字段取第一个不是空的。
 cJSON* ParseRespond(const HttpResult& r) {
     if (r.body == nullptr) return nullptr;
     cJSON* root = cJSON_Parse(reinterpret_cast<const char*>(r.body));
     cJSON* content = root ? cJSON_GetObjectItem(root, "content") : nullptr;
+    std::vector<cJSON*> inputs;
+    std::vector<std::string> seen;
     cJSON* block = nullptr;
     cJSON_ArrayForEach(block, content) {
-        if (Str(block, "type") == "tool_use" && Str(block, "name") == "respond") {
-            cJSON* input = cJSON_DetachItemFromObject(block, "input");
-            cJSON_Delete(root);
-            if (!cJSON_IsObject(input) || !cJSON_IsString(cJSON_GetObjectItem(input, "reply"))) {
-                cJSON_Delete(input);
-                return nullptr;
+        if (Str(block, "type") != "tool_use" || Str(block, "name") != "respond") continue;
+        cJSON* input = cJSON_GetObjectItem(block, "input");
+        if (!cJSON_IsObject(input) || !cJSON_IsString(cJSON_GetObjectItem(input, "reply"))) continue;
+        char* printed = cJSON_PrintUnformatted(input);
+        std::string key = printed != nullptr ? printed : "";
+        cJSON_free(printed);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(std::move(key));
+        inputs.push_back(input);
+    }
+    if (inputs.empty()) {
+        cJSON_Delete(root);
+        return nullptr;
+    }
+    if (inputs.size() > 1) ESP_LOGI(kTag, "merging %u respond calls", static_cast<unsigned>(inputs.size()));
+    cJSON* merged = cJSON_Duplicate(inputs[0], true);
+    std::vector<std::string> replies;
+    for (cJSON* input : inputs) {
+        const std::string reply = Str(input, "reply");
+        if (!reply.empty() && std::find(replies.begin(), replies.end(), reply) == replies.end()) {
+            replies.push_back(reply);
+        }
+        if (input == inputs[0]) continue;
+        cJSON* field = nullptr;
+        cJSON_ArrayForEach(field, input) {
+            const char* name = field->string;
+            if (name == nullptr || std::strcmp(name, "reply") == 0) continue;
+            cJSON* have = cJSON_GetObjectItem(merged, name);
+            if (cJSON_IsArray(field) && cJSON_IsArray(have)) {
+                cJSON* item = nullptr;
+                cJSON_ArrayForEach(item, field) cJSON_AddItemToArray(have, cJSON_Duplicate(item, true));
+            } else if (EmptyValue(have) && !EmptyValue(field)) {
+                cJSON* copy = cJSON_Duplicate(field, true);
+                if (have != nullptr) {
+                    cJSON_ReplaceItemInObject(merged, name, copy);
+                } else {
+                    cJSON_AddItemToObject(merged, name, copy);
+                }
             }
-            return input;
         }
     }
+    std::string reply;
+    for (const std::string& part : replies) reply += part;
+    cJSON_ReplaceItemInObject(merged, "reply", cJSON_CreateString(reply.c_str()));
     cJSON_Delete(root);
-    return nullptr;
+    return merged;
 }
 
 std::string AddItem(int64_t t, const std::string& text, const std::string& reply, const cJSON* result) {

@@ -1,15 +1,23 @@
-# NOTE4 工作助手安装程序（NOTE4WorkSetup.exe 解压后运行的就是这个脚本；不用联网，Python 和依赖都在 payload.zip 里）。
-# 再运行一次新版本 = 升级，数据（server\data）保留。
+# NOTE4 移动工作助手安装程序（NOTE4MobileSetup.exe 解压后运行的就是这个脚本；不用联网，Python 和依赖都在 payload.zip 里）。
+# 再运行一次新版本 = 升级，数据保留。
 #
-#   -Dest <目录>    装到哪（默认 %LOCALAPPDATA%\NOTE4Work）
-#   -Port 8780      后端端口
+# 双系统笔记本：数据（待办、计划、备忘、设置和 key、配对密钥）放在 Windows 和 Ubuntu 共用的数据文件夹里，
+# 默认是非系统 NTFS 分区（D: 之类）上的 NOTE4Mobile，没有的话用 C:\NOTE4Mobile。Ubuntu 那边挂载这个分区、
+# 装的时候选同一个文件夹，设备就只用配对一次。为了让 Ubuntu 能写这个分区，会关掉 Windows 的“快速启动”。
+#
+#   -Dest <目录>     程序装到哪（默认 %LOCALAPPDATA%\NOTE4Mobile）
+#   -Data <目录>     共用的数据文件夹（不给就问；升级时沿用上次的）
+#   -Port 8781       后端端口
+#   -KeepFastStartup 不关快速启动
 #   -NoHooks -NoFirewall -NoAutostart -NoStart -NoRegister -NoBrowser   跳过对应步骤（测试用）
-param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'NOTE4Work'), [int]$Port = 8780,
+param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'NOTE4Mobile'), [string]$Data = '', [int]$Port = 8781,
+      [switch]$KeepFastStartup,
       [switch]$NoHooks, [switch]$NoFirewall, [switch]$NoAutostart, [switch]$NoStart, [switch]$NoRegister,
       [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Host.UI.RawUI.WindowTitle = 'NOTE4 工作助手 安装'
+$AppName = 'NOTE4 移动工作助手'
+$Host.UI.RawUI.WindowTitle = "$AppName 安装"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $here = $PSScriptRoot
@@ -17,16 +25,46 @@ $payload = Join-Path $here 'payload.zip'
 $server = Join-Path $Dest 'server'
 $py = Join-Path $Dest 'python\python.exe'
 $pyw = Join-Path $Dest 'python\pythonw.exe'
+$conf = Join-Path $Dest 'install.json'
+$regKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NOTE4Mobile'
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 
 function Step($text) { Write-Host "`n== $text" -ForegroundColor Cyan }
 function Fail($text) { Write-Host "`n安装失败：$text" -ForegroundColor Red; exit 1 }
 
-Write-Host "NOTE4 工作助手：监控这台电脑上的 Claude Code，加上工作计划、提醒和备忘录。" -ForegroundColor Green
-Write-Host "安装到 $Dest"
+function Default-DataDir {
+    # 非系统盘上的 NTFS 固定分区优先（Ubuntu 挂载它不碰 Windows 系统分区），没有就放 C 盘根目录
+    $sys = $env:SystemDrive.TrimEnd(':')
+    $vol = Get-Volume -ErrorAction SilentlyContinue |
+        Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_.FileSystem -eq 'NTFS' -and "$($_.DriveLetter)" -ne $sys } |
+        Sort-Object DriveLetter | Select-Object -First 1
+    if ($vol) { return "$($vol.DriveLetter):\NOTE4Mobile" }
+    return "$($env:SystemDrive)\NOTE4Mobile"
+}
+
+Write-Host "$AppName：监控这台电脑上的 Claude Code，加上工作计划、提醒和备忘录。Windows 和 Ubuntu 共用一份数据。" -ForegroundColor Green
+Write-Host "程序装到 $Dest"
 if (-not (Test-Path $payload)) { Fail "找不到 payload.zip" }
 
+# ---------------------------------------------------------------- 数据文件夹
+Step "数据文件夹（Windows 和 Ubuntu 共用）"
+if (-not $Data -and (Test-Path $conf)) {
+    try { $Data = (Get-Content $conf -Raw | ConvertFrom-Json).data } catch { $Data = '' }
+    if ($Data) { Write-Host "沿用上次的：$Data" }
+}
+if (-not $Data) {
+    $default = Default-DataDir
+    Write-Host "待办、计划、备忘、设置和 key 都放在这里。Ubuntu 那边装的时候选同一个文件夹（挂载这个分区后的路径）。"
+    $answer = Read-Host "数据文件夹 [直接回车 = $default]"
+    $Data = if ($answer.Trim()) { $answer.Trim().Trim('"') } else { $default }
+}
+$Data = [IO.Path]::GetFullPath($Data)
+$drive = [IO.Path]::GetPathRoot($Data)
+$fs = (Get-Volume -FilePath $drive -ErrorAction SilentlyContinue).FileSystem
+if ($fs -and $fs -ne 'NTFS') { Write-Warning "$drive 是 $fs，不是 NTFS：Ubuntu 可能读写不了，双系统共用数据要放在 NTFS 分区上。" }
+
+# ---------------------------------------------------------------- 程序
 Step "停掉正在运行的旧版本（如果有）"
 $old = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Dest) -and $_.CommandLine.Contains('run_server.py') }
@@ -34,11 +72,10 @@ foreach ($p in $old) { Stop-Process -Id $p.ProcessId -Force -ErrorAction Silentl
 if ($old) { Start-Sleep -Seconds 1 }
 
 Step "解压程序（含 Python 3.12 和全部依赖）"
-$tmp = Join-Path $env:TEMP ("note4work-" + [guid]::NewGuid().ToString('N'))
+$tmp = Join-Path $env:TEMP ("note4mobile-" + [guid]::NewGuid().ToString('N'))
 try {
     [System.IO.Compression.ZipFile]::ExtractToDirectory($payload, $tmp)
     New-Item -ItemType Directory -Force $Dest | Out-Null
-    # python 整个换掉（删掉旧版本多出来的文件）；server 保留 data
     robocopy (Join-Path $tmp 'python') (Join-Path $Dest 'python') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { Fail "复制 Python 失败（robocopy $LASTEXITCODE）" }
     robocopy (Join-Path $tmp 'server') $server /MIR /XD data /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -53,6 +90,11 @@ $version = (Get-Content (Join-Path $Dest 'version.txt') -Raw).Trim()
 & $py -c "import fastapi, uvicorn, PIL, numpy, serial, zeroconf; print('Python OK')"
 if ($LASTEXITCODE -ne 0) { Fail "自带的 Python 跑不起来" }
 
+$init = & $py (Join-Path $server 'run_server.py') --init-data $Data
+if ($LASTEXITCODE -ne 0) { Fail "数据文件夹用不了：$init" }
+Write-Host "数据文件夹：$Data"
+@{ data = $Data; port = $Port; version = $version } | ConvertTo-Json | Set-Content -Path $conf -Encoding UTF8
+
 if (-not $NoHooks) {
     Step "Claude Code 状态钩子（~\.claude\settings.json，只加我们那几条，原文件先备份）"
     Push-Location $server
@@ -60,66 +102,82 @@ if (-not $NoHooks) {
     if ($LASTEXITCODE -ne 0) { Fail "写钩子失败" }
 }
 
-if (-not $NoFirewall) {
-    Step "防火墙放行端口 $Port（只放行同一局域网，设备要连进来）"
-    if (Get-NetFirewallRule -DisplayName "NOTE4 Work $Port" -ErrorAction SilentlyContinue) {
-        Write-Host "已经放行过了"
-    } else {
-        $cmd = "New-NetFirewallRule -DisplayName 'NOTE4 Work $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null; " +
-               "if (-not (Get-NetFirewallRule -DisplayName 'NOTE4 Work mDNS' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName 'NOTE4 Work mDNS' -Direction Inbound -Protocol UDP -LocalPort 5353 -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null }"
-        try {
-            if ($isAdmin) { Invoke-Expression $cmd }
-            else {
-                Write-Host "会弹出一个管理员确认，点「是」。"
-                Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
-            }
-        } catch {
-            Write-Warning "没有放行防火墙（取消了管理员确认？）。设备会连不上这台电脑；可以再运行一次安装程序。"
+# ---------------------------------------------------------------- 要管理员权限的两件事：防火墙、快速启动
+$admin = @()
+if (-not $NoFirewall -and -not (Get-NetFirewallRule -DisplayName "NOTE4 Mobile $Port" -ErrorAction SilentlyContinue)) {
+    $admin += "New-NetFirewallRule -DisplayName 'NOTE4 Mobile $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null"
+    $admin += "if (-not (Get-NetFirewallRule -DisplayName 'NOTE4 Mobile mDNS' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName 'NOTE4 Mobile mDNS' -Direction Inbound -Protocol UDP -LocalPort 5353 -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null }"
+}
+$powerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+$fastStartup = (Get-ItemProperty $powerKey -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
+if (-not $KeepFastStartup -and $fastStartup -ne 0) {
+    $admin += "Set-ItemProperty '$powerKey' -Name HiberbootEnabled -Value 0 -Type DWord"
+}
+if ($admin.Count -gt 0) {
+    Step "管理员权限：放行防火墙端口 $Port（只放行同一局域网）、关掉快速启动（Ubuntu 才能写共用的分区）"
+    $cmd = $admin -join '; '
+    try {
+        if ($isAdmin) { Invoke-Expression $cmd }
+        else {
+            Write-Host "会弹出一个管理员确认，点「是」。"
+            Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
         }
-        if (Get-NetFirewallRule -DisplayName "NOTE4 Work $Port" -ErrorAction SilentlyContinue) { Write-Host "已放行" }
+    } catch {
+        Write-Warning "没有拿到管理员权限（取消了确认？）。可以再运行一次安装程序。"
+    }
+    if (-not $NoFirewall) {
+        if (Get-NetFirewallRule -DisplayName "NOTE4 Mobile $Port" -ErrorAction SilentlyContinue) { Write-Host "防火墙：已放行" }
+        else { Write-Warning "防火墙没放行：设备会连不上这台电脑。" }
+    }
+    if (-not $KeepFastStartup) {
+        $now = (Get-ItemProperty $powerKey -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
+        if ($now -eq 0) { Write-Host "快速启动：已关掉" }
+        else { Write-Warning "快速启动没关掉：Windows 关机后 Ubuntu 只能只读挂载数据所在的分区，Ubuntu 那边的后端会起不来。" }
     }
 }
+Write-Host "注意：别让 Windows「休眠」，要切到 Ubuntu 时用「关机」或「重启」，不然 Ubuntu 也只能只读挂载。" -ForegroundColor Yellow
 
+# ---------------------------------------------------------------- 自启动、快捷方式
 $shell = New-Object -ComObject WScript.Shell
-$lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'NOTE4 工作助手.lnk'
+$lnk = Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName.lnk"
+$runArgs = "`"$server\run_server.py`" --port $Port --data `"$Data`""
 if (-not $NoAutostart) {
     Step "登录后自动在后台运行"
     $s = $shell.CreateShortcut($lnk)
     $s.TargetPath = $pyw
-    $s.Arguments = "`"$server\run_server.py`" --port $Port"
+    $s.Arguments = $runArgs
     $s.WorkingDirectory = $server
     $s.IconLocation = "$server\assets\note4.ico"
-    $s.Description = 'NOTE4 工作助手后端'
+    $s.Description = "$AppName 后端"
     $s.Save()
     Write-Host $lnk
 }
 
 if (-not $NoRegister) {
     Step "开始菜单、桌面快捷方式和「应用」里的卸载项"
-    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'NOTE4 工作助手'
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) $AppName
     New-Item -ItemType Directory -Force $menu | Out-Null
     $web = "[InternetShortcut]`r`nURL=http://127.0.0.1:$Port/`r`nIconFile=$server\assets\note4.ico`r`nIconIndex=0`r`n"
-    Set-Content -Path (Join-Path $menu 'NOTE4 工作助手.url') -Value $web -Encoding Unicode
-    Set-Content -Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'NOTE4 工作助手.url') -Value $web -Encoding Unicode
+    Set-Content -Path (Join-Path $menu "$AppName.url") -Value $web -Encoding Unicode
+    Set-Content -Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.url") -Value $web -Encoding Unicode
     $pair = "[InternetShortcut]`r`nURL=http://127.0.0.1:$Port/pair`r`nIconFile=$server\assets\note4.ico`r`nIconIndex=0`r`n"
     Set-Content -Path (Join-Path $menu '配对设备.url') -Value $pair -Encoding Unicode
-    $u = $shell.CreateShortcut((Join-Path $menu '卸载 NOTE4 工作助手.lnk'))
+    $u = $shell.CreateShortcut((Join-Path $menu "卸载 $AppName.lnk"))
     $u.TargetPath = 'powershell.exe'
     $u.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Dest\uninstall.ps1`""
     $u.IconLocation = "$server\assets\note4.ico"
     $u.Save()
-    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NOTE4Work'
-    New-Item -Path $key -Force | Out-Null
+    New-Item -Path $regKey -Force | Out-Null
     $size = [int]((Get-ChildItem $Dest -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1KB)
     $props = @{
-        DisplayName = 'NOTE4 工作助手'; DisplayVersion = $version; Publisher = 'NOTE4'; InstallLocation = $Dest
+        DisplayName = $AppName; DisplayVersion = $version; Publisher = 'NOTE4'; InstallLocation = $Dest
         DisplayIcon = "$server\assets\note4.ico"; NoModify = 1; NoRepair = 1; EstimatedSize = $size
         UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Dest\uninstall.ps1`""
-        InstallDate = (Get-Date -Format 'yyyyMMdd'); Port = $Port
+        InstallDate = (Get-Date -Format 'yyyyMMdd'); Port = $Port; DataDir = $Data
     }
     foreach ($k in $props.Keys) {
         $type = if ($props[$k] -is [int]) { 'DWord' } else { 'String' }
-        New-ItemProperty -Path $key -Name $k -Value $props[$k] -PropertyType $type -Force | Out-Null
+        New-ItemProperty -Path $regKey -Name $k -Value $props[$k] -PropertyType $type -Force | Out-Null
     }
     Write-Host "已登记（设置 > 应用 里能卸载）"
 }
@@ -129,19 +187,20 @@ if (-not $NoStart) {
     if ($isAdmin -and -not $NoAutostart) {
         Start-Process explorer.exe -ArgumentList "`"$lnk`""   # 用资源管理器打开快捷方式：后端不以管理员身份运行
     } else {
-        Start-Process -FilePath $pyw -ArgumentList "`"$server\run_server.py`"", '--port', $Port -WorkingDirectory $server
+        Start-Process -FilePath $pyw -ArgumentList $runArgs -WorkingDirectory $server
     }
     $ok = $false
     for ($i = 0; $i -lt 60; $i++) {
         Start-Sleep -Milliseconds 500
         try { Invoke-RestMethod "http://127.0.0.1:$Port/healthz" -TimeoutSec 2 | Out-Null; $ok = $true; break } catch {}
     }
-    if (-not $ok) { Fail "后端没起来，看日志：$server\data\server.log" }
+    if (-not $ok) { Fail "后端没起来，看日志：$Dest\logs\server.log" }
     Write-Host "后端在运行：http://127.0.0.1:$Port" -ForegroundColor Green
     Write-Host ""
     Write-Host "接下来："
-    Write-Host "  1. 网页「设置」里填 AI 和语音的 key、天气地点；想用语音开 Claude Code 就填项目文件夹。"
-    Write-Host "  2. 用 USB 线把设备插到这台电脑上，在「配对设备」页点「配对」。"
+    Write-Host "  1. 网页「设置」里填 AI 和语音的 key、天气地点；想用语音开 Claude Code 就填项目文件夹（Windows 和 Ubuntu 各填各的）。"
+    Write-Host "  2. 用 USB 线把设备插到这台电脑上，在「配对设备」页点「配对」。Ubuntu 那边不用再配。"
+    Write-Host "  3. Ubuntu：git clone 仓库后 ./install.sh，数据文件夹选这一个（$Data 所在分区挂载后的路径）。"
     if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$Port/pair" }
 }
 Write-Host "`n安装完成（版本 $version）。" -ForegroundColor Green

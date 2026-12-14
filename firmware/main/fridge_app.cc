@@ -1850,12 +1850,12 @@ void FridgeApp::ShowPairScreen(bool full) {
     ZectrixCanvas& c = SharedCanvas();
     c.Clear(true);
     c.FillRect(0, 0, 400, 40, true);
-    c.Text(12, 12, "NOTE4 ASSISTANT", 1, true);
+    c.Text(12, 12, "NOTE4 MOBILE", 1, true);
     c.TextCentered(54, "PAIR WITH A COMPUTER", 2);
-    c.Text(20, 98, "1. Install the NOTE4 assistant on the", 1);
-    c.Text(20, 116, "   computer that runs Claude Code.", 1);
+    c.Text(20, 98, "1. Install NOTE4 Mobile on the laptop", 1);
+    c.Text(20, 116, "   (Windows or Ubuntu: pair once).", 1);
     c.Text(20, 142, "2. Connect this device to it by USB.", 1);
-    c.Text(20, 168, "3. Open http://127.0.0.1:8780 there", 1);
+    c.Text(20, 168, "3. Open http://127.0.0.1:8781 there", 1);
     c.Text(20, 186, "   and click \"Pair device\".", 1);
     const std::string id = "Device: " + net_.device_id();
     c.Text(20, 214, id.c_str(), 1);

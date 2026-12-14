@@ -1,13 +1,13 @@
-"""打工作版的 Windows 安装程序：fridge/dist/NOTE4WorkSetup-<固件版本>.exe（一个文件，装的时候不用联网）。
+"""打 Windows 安装程序：dist/NOTE4MobileSetup-<固件版本>.exe（一个文件，装的时候不用联网）。
 
-  .venv\\Scripts\\python build_work_exe.py
+  server\\.venv\\Scripts\\python tools\\build_exe.py
 
-做法：
+先用 release.py bundle 把编译好的通用固件放进 server/bundled_firmware。做法：
 1. 把 uv 管理的独立 Python 3.12（python-build-standalone，可以整个目录拷走）复制一份，去掉 Tk、头文件、pip（留着 ensurepip）；
    用 uv 把 requirements-server.txt 装进它的 site-packages（Windows x64 的轮子）。
-2. 加上 server 代码（和 package_work.py 一样的文件）和通用固件，打成 payload.zip。
+2. 加上 server 代码（package.py 里的文件清单，含固件），打成 payload.zip。
 3. 用 Windows 自带的 IExpress 把 payload.zip + setup.ps1（installer/exe/）包成自解压 exe，解压后运行 setup.ps1。
-IExpress 不认中文路径，所以在 C:\\dev\\note4\\work-exe 里打包，最后复制到 fridge/dist。
+   IExpress 不认中文路径，所以在 C:\\dev\\note4\\mobile-exe 里打包，最后复制到 dist/。
 
 exe 没有代码签名：从网上下载的话 Windows 会提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
 """
@@ -22,15 +22,14 @@ import time
 import zipfile
 from pathlib import Path
 
-import package_work as pw
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import package as pk  # noqa: E402
 
-SERVER = Path(__file__).resolve().parent
-BUILD = Path(r"C:\dev\note4\work-exe")
-EXE_TEMPLATES = SERVER / "installer" / "exe"
+BUILD = Path(r"C:\dev\note4\mobile-exe")
+EXE_TEMPLATES = pk.INSTALLER / "exe"
 UV = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
 PYTHON_VERSION = "3.12"
-# 独立 Python 里服务器用不上的部分
-# 留着 Lib/ensurepip：install_agent_sdk.ps1 要用它装 pip，再装 Claude Agent SDK
+# 独立 Python 里服务器用不上的部分；留着 Lib/ensurepip：install_agent_sdk.ps1 要用它装 pip，再装 Claude Agent SDK
 DROP = ["tcl", "include", "libs", "Scripts", "Lib/tkinter", "Lib/idlelib", "Lib/turtledemo",
         "Lib/site-packages", "DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll"]
 
@@ -50,9 +49,15 @@ def standalone_python() -> Path:
     return root
 
 
-def build(fw_path: Path) -> Path:
-    data = fw_path.read_bytes()
-    version = pw.check_firmware(data)
+def build() -> Path:
+    fw = pk.bundled_firmware()
+    if fw is None:
+        raise SystemExit("server/bundled_firmware 里没有固件：先运行 tools\\release.py bundle")
+    version = pk.check_firmware(fw.read_bytes())
+    files = list(pk.server_files())
+    bad = pk.leak_check([src for src, _ in files] + [EXE_TEMPLATES / "setup.ps1", EXE_TEMPLATES / "uninstall.ps1"])
+    if bad:
+        raise SystemExit("不能打包：\n  " + "\n  ".join(bad))
     if BUILD.exists():
         shutil.rmtree(BUILD)
     payload = BUILD / "payload"
@@ -60,9 +65,8 @@ def build(fw_path: Path) -> Path:
     stage.mkdir(parents=True)
 
     print("复制 Python …")
-    py_src = standalone_python()
     py_dst = payload / "python"
-    shutil.copytree(py_src, py_dst, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(standalone_python(), py_dst, ignore=shutil.ignore_patterns("__pycache__"))
     for rel in DROP:
         p = py_dst / rel
         if p.is_dir():
@@ -75,19 +79,15 @@ def build(fw_path: Path) -> Path:
 
     print("安装依赖 …")
     run([UV, "pip", "install", "--python", str(py_dst / "python.exe"), "--target", str(site),
-         "-r", str(SERVER / "requirements-server.txt")])
+         "-r", str(pk.SERVER / "requirements-server.txt")])
     for d in list(site.rglob("__pycache__")):
         shutil.rmtree(d, ignore_errors=True)
 
     print("复制程序 …")
     srv = payload / "server"
-    for name in pw.SERVER_FILES:
-        (srv / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(SERVER / name, srv / name)
-    for d in pw.SERVER_DIRS:
-        shutil.copytree(SERVER / d, srv / d, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
-    (srv / "bundled_firmware").mkdir()
-    (srv / "bundled_firmware" / f"note4-generic-{version}.bin").write_bytes(data)
+    for src, rel in files:
+        (srv / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, srv / rel)
     shutil.copy2(EXE_TEMPLATES / "uninstall.ps1", payload / "uninstall.ps1")
     _add_bom(payload / "uninstall.ps1")
     (payload / "version.txt").write_text(version, encoding="ascii")
@@ -104,7 +104,7 @@ def build(fw_path: Path) -> Path:
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%~dp0setup.ps1\" %*\r\n"
         "echo.\r\npause\r\n", encoding="ascii")
 
-    exe = BUILD / f"NOTE4WorkSetup-{version}.exe"
+    exe = BUILD / f"NOTE4MobileSetup-{version}.exe"
     sed = BUILD / "setup.sed"
     sed.write_text(_sed(exe, stage), encoding="ascii")
     print("IExpress …")
@@ -115,16 +115,18 @@ def build(fw_path: Path) -> Path:
         time.sleep(0.5)
     if not exe.is_file():
         raise SystemExit("IExpress 没有生成 exe")
-    pw.DIST.mkdir(parents=True, exist_ok=True)
-    out = pw.DIST / exe.name
+    pk.DIST.mkdir(parents=True, exist_ok=True)
+    out = pk.DIST / exe.name
     shutil.copy2(exe, out)
     return out
 
 
 def _add_bom(path: Path) -> None:
+    """Windows PowerShell 5.1 不认没有 BOM 的 UTF-8 脚本（中文会乱）；换行也换成 CRLF。"""
     data = path.read_bytes()
-    if not data.startswith(b"\xef\xbb\xbf"):
-        path.write_bytes(b"\xef\xbb\xbf" + data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    path.write_bytes(b"\xef\xbb\xbf" + data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 
 
 def _sed(exe: Path, stage: Path) -> str:
@@ -138,7 +140,7 @@ def _sed(exe: Path, stage: Path) -> str:
         "PostInstallCmd=%PostInstallCmd%", "AdminQuietInstCmd=%AdminQuietInstCmd%",
         "UserQuietInstCmd=%UserQuietInstCmd%", "SourceFiles=SourceFiles",
         "[Strings]", "InstallPrompt=", "DisplayLicense=", "FinishMessage=",
-        f"TargetName={exe}", "FriendlyName=NOTE4 Work Assistant Setup", "AppLaunched=cmd.exe /c setup.cmd",
+        f"TargetName={exe}", "FriendlyName=NOTE4 Mobile Setup", "AppLaunched=cmd.exe /c setup.cmd",
         "PostInstallCmd=<None>", "AdminQuietInstCmd=", "UserQuietInstCmd=",
         *[f'FILE{i}="{f}"' for i, f in enumerate(files)],
         "[SourceFiles]", f"SourceFiles0={stage}\\",
@@ -151,11 +153,7 @@ def main() -> int:
     if os.name != "nt":
         print("只能在 Windows 上打 exe", file=sys.stderr)
         return 1
-    fw = pw.DEFAULT_FW
-    if not fw.is_file():
-        print(f"找不到固件 {fw}：先编译通用固件", file=sys.stderr)
-        return 1
-    out = build(fw)
+    out = build()
     print(f"{out}  ({out.stat().st_size / 1048576:.1f} MB)")
     return 0
 

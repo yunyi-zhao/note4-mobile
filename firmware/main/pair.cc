@@ -83,7 +83,7 @@ void DoPair(const char* json) {
     const std::string mdns = Str(o, "mdns");
     const std::string name = Str(o, "name");
     const cJSON* port_v = cJSON_GetObjectItemCaseSensitive(o, "port");
-    const int port = cJSON_IsNumber(port_v) ? port_v->valueint : 8780;
+    const int port = cJSON_IsNumber(port_v) ? port_v->valueint : 8781;
     const cJSON* wifi = cJSON_GetObjectItemCaseSensitive(o, "wifi");
 
     const char* err = nullptr;

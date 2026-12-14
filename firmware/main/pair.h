@@ -19,7 +19,7 @@ struct Config {
     std::string host;  // 电脑的局域网 IP（配对时的），找不到 mDNS 时用
     std::string mdns;  // 电脑广播的 mDNS 名（不带 .local），电脑换了 IP 也能找到
     std::string name;  // 电脑名，只用来显示
-    int port = 8780;
+    int port = 8781;
     bool from_nvs = false;  // 是配对写进来的（不是编译进来的）
 };
 

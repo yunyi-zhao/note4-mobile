@@ -6,12 +6,12 @@
 // 然后在生成的文件里填上 Wi-Fi 名称和密码。
 #if defined(NOTE4_GENERIC)
 // 通用固件（idf.py -B build-generic -DNOTE4_GENERIC=1 build）：Wi-Fi、后端地址和令牌都不编译进去，
-// 插到装了后端的电脑上用 USB 配对写进 NVS（pair.h）。工作版设备用它。
+// 插到装了后端的电脑上用 USB 配对写进 NVS（pair.h）。NOTE4 移动工作助手只用这一种。
 #define FRIDGE_WIFI_SSID ""
 #define FRIDGE_WIFI_PASSWORD ""
 #define FRIDGE_SERVER_MDNS ""
 #define FRIDGE_SERVER_IP ""
-#define FRIDGE_SERVER_PORT 8780
+#define FRIDGE_SERVER_PORT 8781
 #define FRIDGE_DEVICE_TOKEN ""
 #elif __has_include("fridge_config_local.h")
 #include "fridge_config_local.h"

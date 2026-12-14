@@ -1,10 +1,9 @@
-# NOTE4 墨水屏助手固件
+# NOTE4 移动工作助手固件
 
-ZECTRIX NOTE4（黑白墨水屏版）的自定义固件：时钟天气、待办提醒、备忘录、计时、冰箱，全部语音操作。
-设备是“瘦终端”：页面由电脑上的后端（`墨水屏\fridge\server`）渲染成 400×300 黑白图下发；
-设备负责显示、按键、录音放音、本地走时和按时响铃。
-
-硬件、引脚、电源规则以 `墨水屏\docs\NOTE4-开发指南.html` 为准；功能总说明见 `墨水屏\fridge\README.md`。
+ZECTRIX NOTE4（黑白墨水屏版）的固件，从墨水屏助手的通用固件复制过来（2026-12-14），之后独立维护。
+设备是“瘦终端”：页面由笔记本上的后端（本仓库 `server/`）渲染成 400×300 黑白图下发；
+设备负责显示、按键、录音放音、本地走时和按时响铃。只编译通用固件（`NOTE4_GENERIC`）：Wi-Fi、后端地址和令牌
+都不编译进去，在笔记本的网页“配对设备”里用 USB 写进去。下面“操作”一节里的冰箱、小程序配网是墨水屏助手家用版的说明，这里用不上。
 
 ## 操作
 
@@ -35,27 +34,23 @@ ZECTRIX NOTE4（黑白墨水屏版）的自定义固件：时钟天气、待办�
 
 ## 编译和烧录
 
-工程必须在英文路径下编译（当前位置 `C:\dev\note4\fridge-firmware`）。
+工程必须在英文路径下编译（本仓库在 `C:\dev\note4\note4-mobile`）。在 PowerShell 里：
 
-最简单：用控制台（`墨水屏\fridge\墨水屏助手.lnk`）的“固件和刷机”一栏，填 Wi-Fi 后点“编译并刷入”，
-它做的就是下面这几步。设备上已经是支持无线更新的固件时，也可以点“编译并无线推送”，不用插线（见下面）。手动方式：
+```powershell
+.\tools\build_firmware.ps1                 # → firmware\build-generic\note4_fridge.bin，版本号 = 编译时间
+server\.venv\Scripts\python tools\release.py bundle   # 放进 server\bundled_firmware，后端启动时自动推给设备
+```
 
-1. 生成本地配置（服务器地址、设备令牌）：在后端目录运行
-   `.venv\Scripts\python -m app.firmware_config C:\dev\note4\fridge-firmware`
-2. 打开 `main\fridge_config_local.h`，填上 `FRIDGE_WIFI_SSID` 和 `FRIDGE_WIFI_PASSWORD`（2.4 GHz）。
-   家里有好几个同密码的 Wi-Fi 时，其它几个的名字写进 `FRIDGE_WIFI_EXTRA_SSIDS`，例如 `{"Home-2.4G", "Home-Ext"}`。
-   这个文件含密码和令牌，已被 `.gitignore` 忽略。Wi-Fi 也可以留空，开机后直接进配网（见下面）。
-3. 编译、烧录：
-   ```powershell
-   . "C:\Users\yunyi\Desktop\My Projects\墨水屏\tools\idf-env.ps1"
-   cd C:\dev\note4\fridge-firmware
-   idf.py build
-   idf.py -p COM3 erase-flash      # 第一次从原厂固件切换过来时执行一次
-   idf.py -p COM3 flash monitor
-   ```
-   设备深睡时 USB 串口会消失，烧录前先按一下设备让它醒来，或者用 BOOT + RESET 进下载模式。
+`build_firmware.ps1` 去掉 Git Bash 的 MSYSTEM 等变量、加载 ESP-IDF 环境（默认用墨水屏项目的 `tools\idf-env.ps1`，
+环境变量 `NOTE4_IDF_ENV` 可以换），写 `version.txt` 再编译。**只编译，不刷机。** 刷机（`flash` / `erase-flash` /
+`write_flash`）和无线推送都要先征得设备主人同意。用 USB 刷（设备插在 COM4 时）：
 
-原厂固件整片备份在 `墨水屏\backup\`，恢复方法见那里的 README。
+```powershell
+idf.py -B build-generic -DNOTE4_GENERIC=1 -p COM4 flash
+```
+
+设备深睡时 USB 串口会消失（没配对、用电池时 60 秒后深睡，插 USB 也不会醒），先按一下圆键叫醒它。
+设备上已经是支持无线更新的固件时，不用刷：配对后后端把 `server\bundled_firmware` 里更新的固件自动推过去。
 
 ### 版本号和无线更新
 
@@ -69,10 +64,9 @@ ZECTRIX NOTE4（黑白墨水屏版）的自定义固件：时钟天气、待办�
   启动就崩溃时由引导程序退回。同一版本最多试 3 次，记在 NVS（命名空间 `ota`）。
 - 重启前后 RTC 内存不保证保留，所以有没送出的提醒确认时先不更新。
 
-### 和电脑配对（通用固件，工作版设备用）
+### 和电脑配对（通用固件）
 
-- `idf.py -B build-generic -DNOTE4_GENERIC=1 build`：`fridge_config.h` 不读 `fridge_config_local.h`，Wi-Fi、服务器地址、
-  令牌全是空的，开机就停在 “PAIR WITH A COMPUTER” 页（用电池时 60 秒后深睡，只能按键叫醒）。
+- 通用固件里 Wi-Fi、服务器地址、令牌全是空的（默认端口 8781），开机就停在 “PAIR WITH A COMPUTER” 页（用电池时 60 秒后深睡，只能按键叫醒）。
 - 配对信息在 NVS 命名空间 `pair`（`token` `host` `mdns` `name` `port`，`main/pair.cc`）；有它就用它，没有才用编译进来的，
   所以家里那份固件行为不变。设备醒着时（交互模式、配网模式、没配对的提示页）听 USB 串口：装 USB-Serial-JTAG 驱动、
   日志也改走驱动（没插电脑时写不出去就丢，不会卡住），一行一条命令：
