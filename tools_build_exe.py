@@ -1,0 +1,164 @@
+"""打工作版的 Windows 安装程序：fridge/dist/NOTE4WorkSetup-<固件版本>.exe（一个文件，装的时候不用联网）。
+
+  .venv\\Scripts\\python build_work_exe.py
+
+做法：
+1. 把 uv 管理的独立 Python 3.12（python-build-standalone，可以整个目录拷走）复制一份，去掉 Tk、头文件、pip（留着 ensurepip）；
+   用 uv 把 requirements-server.txt 装进它的 site-packages（Windows x64 的轮子）。
+2. 加上 server 代码（和 package_work.py 一样的文件）和通用固件，打成 payload.zip。
+3. 用 Windows 自带的 IExpress 把 payload.zip + setup.ps1（installer/exe/）包成自解压 exe，解压后运行 setup.ps1。
+IExpress 不认中文路径，所以在 C:\\dev\\note4\\work-exe 里打包，最后复制到 fridge/dist。
+
+exe 没有代码签名：从网上下载的话 Windows 会提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import package_work as pw
+
+SERVER = Path(__file__).resolve().parent
+BUILD = Path(r"C:\dev\note4\work-exe")
+EXE_TEMPLATES = SERVER / "installer" / "exe"
+UV = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
+PYTHON_VERSION = "3.12"
+# 独立 Python 里服务器用不上的部分
+# 留着 Lib/ensurepip：install_agent_sdk.ps1 要用它装 pip，再装 Claude Agent SDK
+DROP = ["tcl", "include", "libs", "Scripts", "Lib/tkinter", "Lib/idlelib", "Lib/turtledemo",
+        "Lib/site-packages", "DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll"]
+
+
+def run(args: list[str], **kw) -> str:
+    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
+    if r.returncode != 0:
+        raise SystemExit(f"失败：{' '.join(map(str, args))}\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+    return r.stdout
+
+
+def standalone_python() -> Path:
+    out = run([UV, "python", "find", "--managed-python", PYTHON_VERSION]).strip()
+    root = Path(out).parent
+    if not (root / "pythonw.exe").is_file():
+        raise SystemExit(f"{root} 不是独立 Python（先运行 uv python install {PYTHON_VERSION}）")
+    return root
+
+
+def build(fw_path: Path) -> Path:
+    data = fw_path.read_bytes()
+    version = pw.check_firmware(data)
+    if BUILD.exists():
+        shutil.rmtree(BUILD)
+    payload = BUILD / "payload"
+    stage = BUILD / "stage"
+    stage.mkdir(parents=True)
+
+    print("复制 Python …")
+    py_src = standalone_python()
+    py_dst = payload / "python"
+    shutil.copytree(py_src, py_dst, ignore=shutil.ignore_patterns("__pycache__"))
+    for rel in DROP:
+        p = py_dst / rel
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+    (py_dst / "Lib" / "EXTERNALLY-MANAGED").unlink(missing_ok=True)
+    site = py_dst / "Lib" / "site-packages"
+    site.mkdir()
+
+    print("安装依赖 …")
+    run([UV, "pip", "install", "--python", str(py_dst / "python.exe"), "--target", str(site),
+         "-r", str(SERVER / "requirements-server.txt")])
+    for d in list(site.rglob("__pycache__")):
+        shutil.rmtree(d, ignore_errors=True)
+
+    print("复制程序 …")
+    srv = payload / "server"
+    for name in pw.SERVER_FILES:
+        (srv / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SERVER / name, srv / name)
+    for d in pw.SERVER_DIRS:
+        shutil.copytree(SERVER / d, srv / d, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+    (srv / "bundled_firmware").mkdir()
+    (srv / "bundled_firmware" / f"note4-generic-{version}.bin").write_bytes(data)
+    shutil.copy2(EXE_TEMPLATES / "uninstall.ps1", payload / "uninstall.ps1")
+    _add_bom(payload / "uninstall.ps1")
+    (payload / "version.txt").write_text(version, encoding="ascii")
+
+    print("打包 payload.zip …")
+    with zipfile.ZipFile(stage / "payload.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for f in sorted(payload.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(payload).as_posix())
+    shutil.copy2(EXE_TEMPLATES / "setup.ps1", stage / "setup.ps1")
+    _add_bom(stage / "setup.ps1")
+    (stage / "setup.cmd").write_text(
+        "@echo off\r\n"
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%~dp0setup.ps1\" %*\r\n"
+        "echo.\r\npause\r\n", encoding="ascii")
+
+    exe = BUILD / f"NOTE4WorkSetup-{version}.exe"
+    sed = BUILD / "setup.sed"
+    sed.write_text(_sed(exe, stage), encoding="ascii")
+    print("IExpress …")
+    subprocess.run(["iexpress.exe", "/N", "/Q", str(sed)], check=False)
+    for _ in range(600):  # iexpress 有时先返回，exe 稍后才写完
+        if exe.is_file() and not (BUILD / "~setup.DDF").exists():
+            break
+        time.sleep(0.5)
+    if not exe.is_file():
+        raise SystemExit("IExpress 没有生成 exe")
+    pw.DIST.mkdir(parents=True, exist_ok=True)
+    out = pw.DIST / exe.name
+    shutil.copy2(exe, out)
+    return out
+
+
+def _add_bom(path: Path) -> None:
+    data = path.read_bytes()
+    if not data.startswith(b"\xef\xbb\xbf"):
+        path.write_bytes(b"\xef\xbb\xbf" + data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+
+def _sed(exe: Path, stage: Path) -> str:
+    files = ["payload.zip", "setup.ps1", "setup.cmd"]
+    lines = [
+        "[Version]", "Class=IEXPRESS", "SEDVersion=3",
+        "[Options]", "PackagePurpose=InstallApp", "ShowInstallProgramWindow=1", "HideExtractAnimation=0",
+        "UseLongFileName=1", "InsideCompressed=0", "CAB_FixedSize=0", "CAB_ResvCodeSigning=0", "RebootMode=N",
+        "InstallPrompt=%InstallPrompt%", "DisplayLicense=%DisplayLicense%", "FinishMessage=%FinishMessage%",
+        "TargetName=%TargetName%", "FriendlyName=%FriendlyName%", "AppLaunched=%AppLaunched%",
+        "PostInstallCmd=%PostInstallCmd%", "AdminQuietInstCmd=%AdminQuietInstCmd%",
+        "UserQuietInstCmd=%UserQuietInstCmd%", "SourceFiles=SourceFiles",
+        "[Strings]", "InstallPrompt=", "DisplayLicense=", "FinishMessage=",
+        f"TargetName={exe}", "FriendlyName=NOTE4 Work Assistant Setup", "AppLaunched=cmd.exe /c setup.cmd",
+        "PostInstallCmd=<None>", "AdminQuietInstCmd=", "UserQuietInstCmd=",
+        *[f'FILE{i}="{f}"' for i, f in enumerate(files)],
+        "[SourceFiles]", f"SourceFiles0={stage}\\",
+        "[SourceFiles0]", *[f"%FILE{i}%=" for i in range(len(files))],
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def main() -> int:
+    if os.name != "nt":
+        print("只能在 Windows 上打 exe", file=sys.stderr)
+        return 1
+    fw = pw.DEFAULT_FW
+    if not fw.is_file():
+        print(f"找不到固件 {fw}：先编译通用固件", file=sys.stderr)
+        return 1
+    out = build(fw)
+    print(f"{out}  ({out.stat().st_size / 1048576:.1f} MB)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
