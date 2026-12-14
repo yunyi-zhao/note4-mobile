@@ -18,7 +18,6 @@ from . import db, product
 
 log = logging.getLogger("fridge.net")
 
-MDNS_HOST = "note4-fridge"  # 家里版的名字（老固件编译时写死了这个）
 SERVICE_TYPE = "_note4fridge._tcp.local."
 
 _zc = None
@@ -75,11 +74,9 @@ def mdns_host() -> str:
     custom = re.sub(r"[^a-z0-9-]", "", db.get_setting("mdns_name").strip().lower())
     if custom:
         return custom[:63]
-    if db.profile() == "work":
-        name = f"{product.MDNS_PREFIX}-{secrets.token_hex(3)}"
-        db.set_setting("mdns_name", name)
-        return name
-    return MDNS_HOST
+    name = f"{product.MDNS_PREFIX}-{secrets.token_hex(3)}"  # 不会是家用版的 note4-fridge
+    db.set_setting("mdns_name", name)
+    return name
 
 
 MDNS_RETRIES = 3

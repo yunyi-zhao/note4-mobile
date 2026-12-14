@@ -6,7 +6,8 @@
 
 每个事件一个后台运行（async）的命令钩子，把钩子输入 POST 到 http://127.0.0.1:端口/api/claude/hook?event=…，
 失败也返回 0（后端没开时 Claude Code 不报错、不变慢）。有 curl 用 curl，没有（Ubuntu 默认没装）就用本目录的
-hook_post.py。只增删含 /api/claude/hook 或 hook_post.py 的那几条，别的钩子和设置原样保留；
+hook_post.py。只增删我们自己的那几条（命令里带 note4-mobile 标记；第一版没带标记，按端口 8781 认），
+墨水屏助手家用版 / 工作版的钩子（也是 POST 到 /api/claude/hook，只是端口不同）和别的钩子、设置原样保留；
 第一次改之前把原文件备份成 settings.json.note4-backup。设置文件不是合法 JSON 时不动它，报错退出。
 """
 
@@ -26,7 +27,7 @@ else:  # python app/hooks_setup.py
     import product  # type: ignore[no-redef]
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd")
-MARKERS = ("/api/claude/hook", "hook_post.py")
+TAG = "note4-mobile"  # 只认带这个标记的钩子：同一台电脑上可能还装着墨水屏助手（8780），它的钩子不能动
 SERVER_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -44,16 +45,23 @@ def hook_command(event: str, port: int, curl: str | None = None, python: str | N
     curl = curl if curl is not None else shutil.which("curl")
     if curl:
         return (f'curl -s -m 3 -o /dev/null -H "Content-Type: application/json" --data-binary @- '
-                f'"http://127.0.0.1:{port}/api/claude/hook?event={event}" || true')
+                f'"http://127.0.0.1:{port}/api/claude/hook?event={event}&app={TAG}" || true')
     py = python or sys.executable
-    return f"{_q(py)} {_q(str(SERVER_DIR / 'hook_post.py'))} {event} {port} || true"
+    return f"{_q(py)} {_q(str(SERVER_DIR / 'hook_post.py'))} {event} {port} {TAG} || true"
 
 
-def _ours(hook: Any) -> bool:
-    return isinstance(hook, dict) and any(m in str(hook.get("command", "")) for m in MARKERS)
+def _ours(hook: Any, ports: tuple[int, ...] = ()) -> bool:
+    """我们的钩子：带 TAG 标记的；或者第一版（2026-12-14 v2026.12.14-1907，没带标记）写的、发到 ports 里端口的。"""
+    if not isinstance(hook, dict):
+        return False
+    cmd = str(hook.get("command", ""))
+    if TAG in cmd:
+        return True
+    return any(f"127.0.0.1:{p}/api/claude/hook" in cmd or ("hook_post.py" in cmd and f" {p} || true" in cmd)
+               for p in ports)
 
 
-def remove_ours(settings: dict[str, Any]) -> int:
+def remove_ours(settings: dict[str, Any], ports: tuple[int, ...] = (product.DEFAULT_PORT,)) -> int:
     """去掉我们的钩子，返回去掉了几条。别人的钩子、空出来以外的分组都不动。"""
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):
@@ -67,7 +75,7 @@ def remove_ours(settings: dict[str, Any]) -> int:
         for g in groups:
             if isinstance(g, dict) and isinstance(g.get("hooks"), list):
                 before = len(g["hooks"])
-                g["hooks"] = [h for h in g["hooks"] if not _ours(h)]
+                g["hooks"] = [h for h in g["hooks"] if not _ours(h, ports)]
                 removed += before - len(g["hooks"])
                 if not g["hooks"]:
                     continue
@@ -113,7 +121,7 @@ def _save(path: Path, data: dict[str, Any]) -> None:
 def install(port: int = product.DEFAULT_PORT, path: Path | None = None) -> Path:
     path = path or settings_path()
     data = _load(path)
-    remove_ours(data)
+    remove_ours(data, (port, product.DEFAULT_PORT))
     add_ours(data, port)
     _save(path, data)
     return path
@@ -133,7 +141,7 @@ def installed(path: Path | None = None) -> list[str]:
     data = _load(path or settings_path())
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     return [e for e, groups in hooks.items() if isinstance(groups, list) and
-            any(_ours(h) for g in groups if isinstance(g, dict) for h in g.get("hooks", []) or [])]
+            any(_ours(h, (product.DEFAULT_PORT,)) for g in groups if isinstance(g, dict) for h in g.get("hooks", []) or [])]
 
 
 def main(argv: list[str] | None = None) -> int:

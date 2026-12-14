@@ -29,8 +29,11 @@ def _at(monkeypatch, d: date, hm: str) -> datetime:
 
 # ---------------------------------------------------------------- profile
 
-def test_profile_defaults():
-    assert db.profile() == "home"
+def test_profile_is_always_work(monkeypatch):
+    monkeypatch.delenv("FRIDGE_PROFILE", raising=False)
+    assert db.profile() == "work"  # 不经过 run_server.py 直接起后端也是 work
+    db.set_setting("profile", "home")
+    assert db.profile() == "work"
     assert db.get_setting("pages") == "home,claude,plan,todos,memos"  # 只有提醒、备忘、Claude Code 这几页
 
 
@@ -55,8 +58,9 @@ def test_work_mdns_name_is_random_and_stays_the_same(work, monkeypatch):
     assert netinfo.mdns_host() == "mybox"
 
 
-def test_home_mdns_name_unchanged():
-    assert netinfo.mdns_host() == "note4-fridge"
+def test_mdns_name_never_collides_with_the_home_edition(monkeypatch):
+    monkeypatch.delenv("FRIDGE_PROFILE", raising=False)
+    assert netinfo.mdns_host().startswith("note4m-")  # 家用版是 note4-fridge
 
 
 # ---------------------------------------------------------------- 工作计划
@@ -167,8 +171,29 @@ def test_hooks_install_refuses_broken_json(tmp_path):
 
 def test_hook_command_without_curl_uses_python_script():
     cmd = hooks_setup.hook_command("Stop", 8780, curl="", python="/home/u/w/.venv/bin/python")
-    assert cmd.startswith('"/home/u/w/.venv/bin/python" "') and "hook_post.py\" Stop 8780 || true" in cmd
-    assert "curl" in hooks_setup.hook_command("Stop", 8780, curl="/usr/bin/curl")
+    assert cmd.startswith('"/home/u/w/.venv/bin/python" "') and "hook_post.py\" Stop 8780 note4-mobile || true" in cmd
+    assert "app=note4-mobile" in hooks_setup.hook_command("Stop", 8780, curl="/usr/bin/curl")
+
+
+def test_hooks_of_the_home_edition_are_left_alone(tmp_path):
+    """同一台电脑上还装着墨水屏助手（端口 8780，钩子也 POST 到 /api/claude/hook）：装、卸这边都不能动它的。
+    第一版（没带标记、端口 8781）写的钩子升级时换掉，不重复。"""
+    home_curl = {"type": "command", "async": True, "timeout": 5, "command":
+                 'curl -s -m 3 -o /dev/null -H "Content-Type: application/json" --data-binary @- '
+                 '"http://127.0.0.1:8780/api/claude/hook?event=Stop" || true'}
+    home_py = {"type": "command", "command": '"C:/p/python.exe" "C:/fridge/server/hook_post.py" Stop 8780 || true'}
+    legacy = {"type": "command", "command": 'curl -s -m 3 -o /dev/null -H "Content-Type: application/json" '
+              '--data-binary @- "http://127.0.0.1:8781/api/claude/hook?event=Stop" || true'}
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [home_curl, home_py]}, {"hooks": [legacy]}]}}),
+                    encoding="utf-8")
+    hooks_setup.install(8781, path)
+    stop = [h for g in json.loads(path.read_text(encoding="utf-8"))["hooks"]["Stop"] for h in g["hooks"]]
+    assert home_curl in stop and home_py in stop and legacy not in stop
+    assert sum("note4-mobile" in h["command"] for h in stop) == 1
+    assert hooks_setup.uninstall(path) == len(hooks_setup.EVENTS)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["hooks"] == {"Stop": [{"hooks": [home_curl, home_py]}]}
 
 
 # ---------------------------------------------------------------- USB 配对

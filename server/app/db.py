@@ -182,7 +182,7 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "snooze_minutes": "10",
     "alarm_repeat_minutes": "5",        # 提醒没人按键确认：每隔几分钟再响一次；0 = 只响一次
     "alarm_max_rings": "3",             # 没人确认的提醒一共最多响几次（含第一次），之后先不响了（待办留着）
-    "profile": "home",                  # 这个项目总是 work（run_server.py 设 FRIDGE_PROFILE=work）；home 是从墨水屏助手带过来的
+    "profile": "work",                  # 这个项目总是 work（db.profile() 固定返回 work）
     "mdns_name": "",                    # 设备按这个名字找后端（.local）；留空 = 第一次用时随机起一个 note4m-xxxxxx
 }
 
@@ -206,16 +206,16 @@ def get_setting(key: str) -> str:
 
 
 def profile() -> str:
-    """home（家里冰箱那台）或 work（工作版：工作计划、另一台电脑上的 Claude Code，没有冰箱）。"""
-    v = get_setting("profile")
-    return v if v in PROFILES else "home"
+    """这个项目只有工作版：总是 work（从墨水屏助手带过来的 home 已经不用了）。
+    以前按设置 / 环境变量来，直接起后端（不经过 run_server.py）时会回落成 home，mDNS 名就成了家用版的
+    note4-fridge，会和同一个局域网里的家用版后端撞名。"""
+    return "work"
 
 
 def apply_profile_env() -> None:
-    """安装脚本用环境变量 FRIDGE_PROFILE=work 启动工作版；第一次启动时记进数据库，以后不依赖环境变量。"""
-    env = os.environ.get("FRIDGE_PROFILE", "").strip().lower()
-    if env in PROFILES and get_setting("profile") != env:
-        set_setting("profile", env)
+    """老接口：profile 现在固定是 work，这里只把它记进数据库（看数据库时一目了然）。"""
+    if get_setting("profile") != "work":
+        set_setting("profile", "work")
 
 
 def set_setting(key: str, value: str) -> None:
