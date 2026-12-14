@@ -3,7 +3,7 @@
   server\\.venv\\Scripts\\python tools\\build_exe.py
 
 先用 release.py bundle 把编译好的通用固件放进 server/bundled_firmware。做法：
-1. 把 uv 管理的独立 Python 3.12（python-build-standalone，可以整个目录拷走）复制一份，去掉 Tk、头文件、pip（留着 ensurepip）；
+1. 把 uv 管理的独立 Python 3.12（python-build-standalone，可以整个目录拷走）复制一份，去掉 Tk、头文件、pip、ensurepip；
    用 uv 把 requirements-server.txt 装进它的 site-packages（Windows x64 的轮子）。
 2. 加上 server 代码（package.py 里的文件清单，含固件），打成 payload.zip。
 3. 用 Windows 自带的 IExpress 把 payload.zip + setup.ps1（installer/exe/）包成自解压 exe，解压后运行 setup.ps1。
@@ -29,8 +29,8 @@ BUILD = Path(r"C:\dev\note4\mobile-exe")
 EXE_TEMPLATES = pk.INSTALLER / "exe"
 UV = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
 PYTHON_VERSION = "3.12"
-# 独立 Python 里服务器用不上的部分；留着 Lib/ensurepip：install_agent_sdk.ps1 要用它装 pip，再装 Claude Agent SDK
-DROP = ["tcl", "include", "libs", "Scripts", "Lib/tkinter", "Lib/idlelib", "Lib/turtledemo",
+# 独立 Python 里服务器用不上的部分
+DROP = ["tcl", "include", "libs", "Scripts", "Lib/tkinter", "Lib/idlelib", "Lib/turtledemo", "Lib/ensurepip",
         "Lib/site-packages", "DLLs/_tkinter.pyd", "DLLs/tcl86t.dll", "DLLs/tk86t.dll"]
 
 

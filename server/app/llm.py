@@ -1,7 +1,7 @@
 """AI 提供方抽象：Claude（Anthropic API）或 DeepSeek（它的 Anthropic 兼容接口），对外只有一个
 structured()：给 system + 用户内容 + Pydantic 结构，返回校验过的结构化结果。
 
-用哪个模型、思考多少按设置（ai_models.choice("assistant")，网页设置 / 控制台 / 小程序里选）。
+用哪个模型、思考多少按设置（ai_models.choice("assistant")，网页设置里选）。
 - Claude：结构化输出（output_format=Pydantic 模型），思考参数见 claude_params；
   Sonnet 5.5 / Opus 5.5 / Fable 5.2 开服务端 fallback（Haiku 5.5 没有）。
 - DeepSeek：兼容接口不支持结构化输出参数，所以定义一个 respond 工具，参数结构就是要的结果。

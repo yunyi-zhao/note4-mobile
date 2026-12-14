@@ -3,7 +3,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from app import claude_screen, claude_watch, db
+from app import audio, claude_screen, claude_watch, db
 from app.claude_watch import DONE, IDLE, WAITING, WORKING
 
 
@@ -143,7 +143,9 @@ def test_device_gets_claude_page_and_notice(client, device_headers, monkeypatch)
     assert nid.startswith("cc-")
     st = client.get(f"/api/device/task/{nid}", headers=device_headers).json()
     assert st["status"] == "done" and st["screen"] == 1 and st["audio"]["url"]
-    assert client.get(st["audio"]["url"], headers=device_headers).status_code == 200  # 没有 key 时至少有提示音
+    db.set_setting("deepseek_api_key", "sk-test")  # 有 key 也不朗读：只响一声“叮咚”
+    chime = client.get(st["audio"]["url"], headers=device_headers)
+    assert chime.status_code == 200 and chime.content == audio.chime(16000)
     assert client.get("/api/device/frame?view=voice", headers=device_headers).status_code == 200
     assert client.get("/api/device/config", headers=device_headers).json()["result"] is None
 

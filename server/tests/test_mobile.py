@@ -6,7 +6,7 @@ import time
 import pytest
 
 import run_server
-from app import claude_launch, claude_watch, db, offline, product, render
+from app import claude_watch, db, fontpack, product, render
 
 
 @pytest.fixture
@@ -95,28 +95,29 @@ def test_main_refuses_folder_without_marker(tmp_path, monkeypatch, isolated_env)
 # ---------------------------------------------------------------- 按系统分开的设置
 
 def test_os_specific_setting_falls_back_to_shared_value():
-    db.set_setting("claude_projects_dir", "C:/old")  # 老数据（没分开存过）
-    assert db.get_os_setting("claude_projects_dir") == "C:/old"
-    db.set_os_setting("claude_projects_dir", "C:/Users/me/Projects")
-    assert db.get_os_setting("claude_projects_dir") == "C:/Users/me/Projects"
+    db.set_setting("public_host", "192.168.1.5")  # 老数据（没分开存过）
+    assert db.get_os_setting("public_host") == "192.168.1.5"
+    db.set_os_setting("public_host", "10.0.0.7")
+    assert db.get_os_setting("public_host") == "10.0.0.7"
     other = "posix" if os.name == "nt" else "nt"
-    db.set_setting(db.os_key("claude_projects_dir", other), "/home/me/projects")
-    assert db.get_os_setting("claude_projects_dir") == "C:/Users/me/Projects"  # 另一个系统的不影响这边
+    db.set_setting(db.os_key("public_host", other), "10.0.0.99")
+    assert db.get_os_setting("public_host") == "10.0.0.7"  # 另一个系统的不影响这边
 
 
-def test_settings_page_saves_projects_dir_for_this_os_only(client, tmp_path, work):
-    folder = tmp_path / "Projects"
-    (folder / "alpha").mkdir(parents=True)
-    other_key = db.os_key("claude_projects_dir", "posix" if os.name == "nt" else "nt")
-    db.set_setting(other_key, "/home/me/projects")
-    r = client.post("/settings/ai", data={"claude_projects_dir": str(folder), "claude_launch_enabled": "1"},
-                    follow_redirects=False)
+def test_settings_page_saves_public_host_for_this_os_only(client, work):
+    other_key = db.os_key("public_host", "posix" if os.name == "nt" else "nt")
+    db.set_setting(other_key, "10.0.0.99")
+    r = client.post("/settings/general", data={"public_host": "10.0.0.7"}, follow_redirects=False)
     assert r.status_code == 303
-    assert db.get_setting(db.os_key("claude_projects_dir")) == str(folder)
-    assert db.get_setting(other_key) == "/home/me/projects"
-    assert claude_launch.projects() == ["alpha"]
+    assert db.get_setting(db.os_key("public_host")) == "10.0.0.7"
+    assert db.get_setting(other_key) == "10.0.0.99"
     html = client.get("/settings").text
-    assert str(folder) in html and ("Windows 上的" in html or "Ubuntu 上的" in html)
+    assert "10.0.0.7" in html and ("Windows 上的" in html or "Ubuntu 上的" in html)
+
+
+def test_settings_page_shows_shared_data_folder(client):
+    html = client.get("/settings").text
+    assert "数据文件夹" in html and "Windows 和 Ubuntu 共用" in html and 'href="/pair"' in html
 
 
 # ---------------------------------------------------------------- 换系统 / 重启后的会话
@@ -140,18 +141,18 @@ def test_boot_time_is_in_the_past():
 
 def test_font_pack_name_does_not_depend_on_font_file(monkeypatch):
     monkeypatch.setattr(render, "font_path", lambda kind: f"C:/Windows/Fonts/{kind}.ttc")
-    k1 = offline._font_key()
+    k1 = fontpack._font_key()
     monkeypatch.setattr(render, "font_path", lambda kind: f"/usr/share/fonts/noto/{kind}.ttc")
-    assert offline._font_key() == k1
+    assert fontpack._font_key() == k1
 
 
 def test_font_pack_without_cjk_font_is_not_saved(monkeypatch):
-    monkeypatch.setattr(offline, "_font_cache", None)
-    monkeypatch.setattr(offline, "build_font_pack", lambda: b"NFP1fake")
+    monkeypatch.setattr(fontpack, "_font_cache", None)
+    monkeypatch.setattr(fontpack, "build_font_pack", lambda: b"NFP1fake")
     monkeypatch.setattr(render, "font_path", lambda kind: None)
-    assert offline.font_pack() == b"NFP1fake"
-    assert not offline._font_file(offline._font_key()).exists()
-    monkeypatch.setattr(offline, "_font_cache", None)
+    assert fontpack.font_pack() == b"NFP1fake"
+    assert not fontpack._font_file(fontpack._font_key()).exists()
+    monkeypatch.setattr(fontpack, "_font_cache", None)
     monkeypatch.setattr(render, "font_path", lambda kind: "/usr/share/fonts/x.ttc")
-    offline.font_pack()
-    assert offline._font_file(offline._font_key()).read_bytes() == b"NFP1fake"
+    fontpack.font_pack()
+    assert fontpack._font_file(fontpack._font_key()).read_bytes() == b"NFP1fake"

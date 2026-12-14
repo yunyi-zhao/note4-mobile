@@ -1,4 +1,4 @@
-"""工作版：profile、工作计划页、提示词、USB 配对、Claude Code 钩子安装、安装包里带的固件。"""
+"""工作版：profile、工作计划页、首页、提示词、USB 配对、Claude Code 钩子安装、安装包里带的固件。"""
 
 import json
 import re
@@ -6,8 +6,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app import (assistant, claude_launch, claude_watch, clock, db, hooks_setup, netinfo, ota, pages, pairing, render,
-                 screens, todos)
+from app import (assistant, claude_watch, clock, db, hooks_setup, netinfo, ota, pages, pairing, render, screens,
+                 todos)
 from tests.test_ota import fake_bin
 
 
@@ -31,7 +31,7 @@ def _at(monkeypatch, d: date, hm: str) -> datetime:
 
 def test_profile_defaults():
     assert db.profile() == "home"
-    assert "fridge" in db.get_setting("pages")
+    assert db.get_setting("pages") == "home,claude,plan,todos,memos"  # 只有提醒、备忘、Claude Code 这几页
 
 
 def test_work_profile_from_env_is_remembered(work, monkeypatch):
@@ -108,43 +108,29 @@ def test_plan_and_work_home_render(work, monkeypatch):
     assert r.page == "plan"
     home = pages.render_screen(0, st)
     assert home.clock_rect is not None
+    assert claude_watch.summary().working == 1
+    assert screens.claude_line(claude_watch.summary()) is None  # 在干活的只在右上角显示个数
+    claude_watch.handle({"session_id": "s1", "message": "要你批准"}, "Notification")
     line = screens.claude_line(claude_watch.summary())
-    assert line and "1 个在干活" in line[0] and "paper" in line[0]
+    assert line and line[1] and "paper 在等你确认" == line[0]
+    img = screens.render_home(now, todos.today_items(day), st, claude_watch.summary())
+    assert img.size == (render.W, render.H)
+    empty = screens.render_home(now, [], st, None)
+    assert empty.size == (render.W, render.H)
 
 
 # ---------------------------------------------------------------- 提示词
 
-def test_work_prompt_has_plan_and_no_fridge(work):
+def test_prompt_only_covers_reminders_memos_and_claude(work):
     p = assistant.system_prompt()
-    assert "办公桌" in p and "工作计划" in p and "冰箱库存（fridge）" not in p
-    assert "2. 待办和提醒" in p and "claude_task" in p
-    ctx = assistant.build_context("今天有什么安排")
-    assert "冰箱库存" not in ctx and "没有冰箱" in ctx
-
-
-def test_home_prompt_unchanged():
-    assert assistant.system_prompt() == assistant.SYSTEM_PROMPT
-    assert "冰箱库存" in assistant.build_context("hi")
-
-
-# ---------------------------------------------------------------- 开 Claude Code
-
-def test_work_launch_needs_projects_dir(work):
-    assert claude_launch.projects_dir() is None
-    assert claude_launch.projects() == []
-    assert "还没在网页设置里填项目文件夹" in claude_launch.prompt_line(True)
-    r = claude_launch.launch(claude_launch.ClaudeTaskOp(project="x", task="修一下登录页"))
-    assert not r.ok and "项目文件夹" in r.message
-
-
-def test_linux_terminal_argv_passes_args_without_shell(monkeypatch):
-    monkeypatch.setattr(claude_launch.os, "name", "posix")
-    monkeypatch.setattr(claude_launch.shutil, "which",
-                        lambda n: "/usr/bin/gnome-terminal" if n == "gnome-terminal" else None)
-    argv = claude_launch.terminal_argv(["/home/u/.local/bin/claude", "--name", "x", "a & b; rm -rf ~"])
-    assert argv == ["/usr/bin/gnome-terminal", "--", "/home/u/.local/bin/claude", "--name", "x", "a & b; rm -rf ~"]
-    monkeypatch.setattr(claude_launch.shutil, "which", lambda n: None)
-    assert claude_launch.terminal_argv(["claude"]) is None
+    assert "工作提醒" in p and "备忘录（memos）" in p and "Claude Code 的情况" in p
+    for gone in ("冰箱", "天气地点", "倒计时", "escalate", "claude_task", "朗读"):
+        assert gone not in p.replace("不朗读", "")
+    fields = set(assistant.AssistantResult.model_fields)
+    assert fields == {"todos", "memos", "show", "reply"}
+    claude_watch.handle({"session_id": "s1", "cwd": "/home/me/paper"}, "UserPromptSubmit")
+    ctx = assistant.build_context("Claude 做完了吗")
+    assert "paper（在干活）" in ctx and "冰箱" not in ctx and "天气" not in ctx
 
 
 # ---------------------------------------------------------------- Claude Code 钩子安装

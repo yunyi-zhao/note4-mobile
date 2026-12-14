@@ -1,12 +1,8 @@
-"""后端每件要用 AI 的事各自用哪个模型、思考多少（网页设置、桌面控制台、小程序共用这一份）。
+"""后端要用 AI 的事用哪个模型、思考多少（网页设置里选）。
 
-设置键是 `<任务>_model` / `<任务>_effort`：
+设置键是 `<任务>_model` / `<任务>_effort`。现在只有一件事：
 - assistant：语音 / 文字指令的理解（每句话一次）。Claude、DeepSeek 都能选。
-- research：联网查询。用的是 Claude 的 web_search 服务端工具，只能选 Claude。
-- receipt：读小票照片（看图 + 结构化输出），只能选 Claude。
-- receipt_web：拿 Chrome 去超市网站核对。Claude Agent SDK 开 Claude Code 会话，走这台电脑 Claude Code 的
-  claude.ai 订阅，只能选 Claude；Claude Code 会话不给“不思考”。
-语音识别和朗读固定用 DeepSeek（只有它有），不在这里选。
+语音识别固定用 DeepSeek（只有它有），不在这里选。这个版本不朗读。
 
 思考力度（按 2026-12 各家文档）：
 - Claude 都是 low / medium / high / xhigh / max。Haiku 5.5 和 Sonnet 5.5 还能“不思考”（Haiku 发
@@ -60,13 +56,6 @@ class Task:
 TASKS = {
     "assistant": Task("语音 / 文字指令", tuple(MODELS), "claude-haiku-5-5", "low",
                       "每句话一次。设备说完最多等 60 秒（含语音识别），想得多的模型和力度会超时，日常用“不思考”或 low。"),
-    "research": Task("联网查询", CLAUDE, "claude-sonnet-5-5", "low",
-                     "要实时信息的问题交给它带联网搜索去查（Claude 的搜索工具，所以只能选 Claude）。后台查，不卡设备。"),
-    "receipt": Task("读小票", CLAUDE, "claude-sonnet-5-5", "high",
-                    "看小票照片、估保质期（要看图，只能选 Claude）。"),
-    "receipt_web": Task("小票网站核对", CLAUDE, "claude-sonnet-5-5", "high",
-                        "Claude Code 会话用 Chrome 查超市网站，走这台电脑 Claude Code 的订阅额度，不用 API key。",
-                        allow_off=False),
 }
 
 
@@ -124,8 +113,8 @@ def save(task: str, model: str, effort: str) -> str:
 
 
 def needs_anthropic_key() -> list[str]:
-    """选了 Claude、要 Anthropic API key 的事（网站核对走 Claude Code 登录，不算）。"""
-    return [TASKS[k].label for k in ("assistant", "research", "receipt") if provider(choice(k)[0]) == "claude"]
+    """选了 Claude、要 Anthropic API key 的事。"""
+    return [t.label for k, t in TASKS.items() if provider(choice(k)[0]) == "claude"]
 
 
 def options() -> list[dict[str, Any]]:

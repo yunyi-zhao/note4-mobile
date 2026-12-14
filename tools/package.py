@@ -23,7 +23,7 @@ INSTALLER = REPO / "installer"
 DIST = REPO / "dist"
 DEFAULT_FW = FIRMWARE / "build-generic" / "note4_fridge.bin"
 BUNDLE_DIR = SERVER / "bundled_firmware"
-SERVER_FILES = ["run_server.py", "hook_post.py", "requirements-server.txt", "install_agent_sdk.ps1"]
+SERVER_FILES = ["run_server.py", "hook_post.py", "requirements-server.txt"]
 SERVER_DIRS = ["app", "assets", "bundled_firmware"]
 SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 

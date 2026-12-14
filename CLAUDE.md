@@ -1,7 +1,10 @@
 # NOTE4 移动工作助手（开发说明）
 
 独立项目：一台 NOTE4（`note4-6ac32c`，开发电脑上插 COM4）跟着一台**双系统笔记本**（Windows + Ubuntu）走，
-显示笔记本上 Claude Code 的状态、工作计划、提醒和备忘。2026-12-14 从墨水屏助手的工作版复制代码起步，之后各自独立：
+只有三样功能：Claude Code 的工作状态、工作提醒（含工作计划，就是带日期 / 时间的待办）、备忘录；语音**只做输入**
+（DeepSeek 识别 → AI 理解 → 回复上屏），不朗读。2026-12-14 从墨水屏助手的工作版复制代码起步，同一天按用户要求删掉了
+冰箱 / 小票、天气、计时 / 番茄钟、联网查询、朗读（TTS）、离线直连 DeepSeek、NFC、小程序接口、用语音开 Claude Code 会话。
+之后各自独立：
 **不要动**墨水屏助手（`Desktop\My Projects\墨水屏`）、它的工作版公开仓库 yunyi-zhao/note4-work 和那边已经发的 Release，
 也不要动开发电脑上 8780 端口的家用版后端和家里那台设备 `note4-6ac124`。
 
@@ -22,9 +25,13 @@
   绝不在没挂上的空挂载点上建库；写不进去（Windows 快速启动 / 休眠导致只读挂载）也退出。日志在安装目录的 `logs/`。
 - 配对密钥（`device_token`）和 mDNS 名（`note4m-xxxxxx`，第一次用时随机起，`netinfo.mdns_host`）都在共用的数据库里，
   所以设备配对一次，两个系统都认。
-- 路径类设置按系统分开存：`db.get_os_setting` / `set_os_setting`（`claude_projects_dir@nt` / `@posix`，`public_host` 同理）。
+- 地址类设置按系统分开存：`db.get_os_setting` / `set_os_setting`（`public_host@nt` / `@posix`）。
 - 后端启动时删掉这次开机以前的 Claude Code 会话（`claude_watch.forget_before_boot`）：换系统后不显示另一个系统的会话。
-- 离线字库的文件名不看字体文件（`offline._font_key`），两个系统共用一份，换系统时设备不重新下载。
+- 设备用的中文字库（`fontpack.py`，电脑不在线时设备画提醒页、看缓存页面用）文件名不看字体文件（`_font_key`），
+  两个系统共用一份，换系统时设备不重新下载。
+- 时区默认跟随电脑（`clock.system_tz`：Windows 读注册表映射成 IANA 名，Ubuntu 读 /etc/timezone）。
+- 不朗读：`/config` 的 `"offline"` 恒为 null（设备会删掉以前存的离线包和 key），语音回复 `"audio": null`，提醒没有语音
+  （设备只嘀嘀响），Claude Code 提醒的音频是固定的“叮咚”（`audio.chime`）。固件里朗读 / 离线的代码还在，只是用不到。
 - Windows 安装时关快速启动（HKLM `HiberbootEnabled=0`，和防火墙一起要一次管理员确认）；Ubuntu `install.sh` 把 NTFS 分区写进
   `/etc/fstab`（先问、先备份；测试时用 `NOTE4_FSTAB` / `NOTE4_MNT_ROOT` 换成临时位置）。
 

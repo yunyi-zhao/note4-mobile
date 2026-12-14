@@ -1,14 +1,11 @@
 from datetime import date, datetime, timedelta
-from datetime import time as dtime
 from types import SimpleNamespace
 
 import pytest
 
-from app import alarms, assistant, clock, db, inventory, llm, memos, render, screens, timers, todos, weather
+from app import alarms, assistant, claude_watch, clock, db, llm, memos, render, screens, todos
 from app.assistant import AssistantResult
-from app.inventory import ItemOp
 from app.memos import MemoOp
-from app.timers import TimerOp
 from app.todos import TodoOp
 
 
@@ -21,9 +18,9 @@ def test_posix_tz_and_lunar():
     assert clock.lunar_text(date(2026, 2, 17)) == "农历正月初一"
 
 
-def test_timezone_follows_weather_then_setting():
-    assert clock.tz_name() == "Europe/London"
-    db.set_setting("weather_tz", "Asia/Tokyo")
+def test_timezone_follows_computer_then_setting(monkeypatch):
+    assert clock.tz_name() == "Europe/London"  # 认不出这台电脑的时区（conftest 里设的）
+    monkeypatch.setattr(clock, "system_tz", lambda: "Asia/Tokyo")
     assert clock.tz_name() == "Asia/Tokyo"
     db.set_setting("timezone", "America/New_York")
     assert clock.tz_name() == "America/New_York"
@@ -165,17 +162,6 @@ def test_dismissed_alarm_does_not_ring_again():
     assert alarms.upcoming() == [] and not todos.get(tid).done
 
 
-def test_timer_phases_become_alarms():
-    timers.start_pomodoro(25, 5, 2)
-    ups = alarms.upcoming()
-    assert [a.kind for a in ups] == ["timer"] * 3 and "第1轮专注结束" in ups[0].title
-    assert "专注 1/2" in timers.status_text()
-    timers.start_countdown(60, "煮鸡蛋")  # 新计时替换旧的
-    assert [a.title for a in alarms.upcoming()] == ["煮鸡蛋的1分钟倒计时到了"]
-    assert timers.apply(TimerOp(action="cancel")).changes == ["⏹ 已取消计时"]
-    assert alarms.upcoming() == []
-
-
 # ---------------------------------------------------------------- 备忘录
 
 def test_memo_ops():
@@ -185,75 +171,6 @@ def test_memo_ops():
     memos.apply_ops([MemoOp(action="update", memo_id=mid, body="护照在卧室保险箱")])
     assert memos.get(mid).body == "护照在卧室保险箱" and memos.get(mid).title == "护照"
     assert memos.apply_ops([MemoOp(action="delete", memo_id=mid)]).changes == ["− 备忘 护照"]
-
-
-# ---------------------------------------------------------------- 天气
-
-FAKE_GEO = {"results": [
-    {"name": "Chelmsford", "latitude": 42.6, "longitude": -71.4, "timezone": "America/New_York",
-     "admin1": "Massachusetts", "country": "United States"},
-    {"name": "Chelmsford", "latitude": 51.73575, "longitude": 0.46958, "timezone": "Europe/London",
-     "admin1": "England", "country": "United Kingdom"}]}
-FAKE_FORECAST = {
-    "current": {"temperature_2m": 9.6, "apparent_temperature": 8.4, "relative_humidity_2m": 98,
-                "weather_code": 61, "wind_speed_10m": 6.8},
-    "daily": {"time": ["2026-11-29", "2026-11-30"], "weather_code": [61, 0], "temperature_2m_max": [9.9, 12.0],
-              "temperature_2m_min": [6.1, 5.0], "precipitation_probability_max": [92, 0],
-              "sunrise": ["2026-11-29T07:39"], "sunset": ["2026-11-29T15:53"]},
-    "hourly": {"time": ["2026-11-29T15:00"], "temperature_2m": [9.0], "precipitation_probability": [50],
-               "precipitation": [0.1], "weather_code": [61]}}
-
-
-def test_weather_place_search_and_forecast(monkeypatch):
-    calls = []
-
-    def fake_get(url, params):
-        calls.append(url)
-        return FAKE_GEO if "geocoding" in url else FAKE_FORECAST
-    monkeypatch.setattr(weather, "_get_json", fake_get)
-    p = weather.set_place_by_query("Chelmsford, United Kingdom")
-    assert p.country == "United Kingdom" and clock.tz_name() == "Europe/London"
-    w = weather.forecast()
-    assert w.desc == "小雨" and w.icon == "rain" and w.days[1].icon == "sun" and w.sunrise == "07:39"
-    n = len(calls)
-    weather.forecast()  # 30 分钟内走缓存
-    assert len(calls) == n
-    assert "Chelmsford 现在 10°C 小雨" in weather.summary_for_prompt(w)
-
-
-def test_hourly_weather_for_prompt():
-    d0 = clock.today()
-    times = [(datetime.combine(d0, dtime(0)) + timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M") for i in range(49)]
-    codes, pops, rain = [], [], []
-    for i in range(49):
-        if i < 15:
-            c, p, r = 0, 0, 0.0
-        elif i < 18:
-            c, p, r = 51, 70, 0.2
-        elif i < 24:
-            c, p, r = 3, 20, 0.0
-        else:
-            c, p, r = 61, 90, 0.5
-        codes.append(c), pops.append(p), rain.append(r)
-    data = {**FAKE_FORECAST, "timezone": "Europe/London",
-            "current": {**FAKE_FORECAST["current"], "time": f"{d0.isoformat()}T13:15"},
-            "hourly": {"time": times, "temperature_2m": [8.0 + (i % 3) for i in range(49)],
-                       "precipitation_probability": pops, "precipitation": rain, "weather_code": codes}}
-    w = weather._parse("Chelmsford", data)
-    assert w.hours[0].time.endswith("T13:00") and len(w.hours) == 36 and w.tz == "Europe/London"
-    # 天气页：现在这个小时 + 接下来 3 个小时；缓存旧了半小时以上时按现在的时间再筛
-    nxt = weather.next_hours(w, 4, now=datetime.combine(d0, dtime(14, 10)))
-    assert [t.hour for t, _ in nxt] == [14, 15, 16, 17] and nxt[1][1].code == 51
-    w = weather._from_json(__import__("json").dumps(__import__("dataclasses").asdict(w)))  # 缓存来回不丢逐小时
-    text = weather.hourly_for_prompt(w, now=datetime.combine(d0, dtime(13, 40)))
-    assert text.startswith("今天 13:00–15:00 晴"), text
-    assert "今天 15:00–18:00 小毛毛雨" in text and "降水概率70%" in text and "共0.6mm" in text
-    assert "今天 18:00–24:00 阴" in text and "明天 00:00–24:00 小雨" in text
-    assert "后天" not in text
-    assert "\n逐小时（Chelmsford 当地时间）：" in weather.summary_for_prompt(w)
-    # 旧缓存（没有 hours 字段）照样能读
-    assert weather._from_json('{"place": "X", "temp": 1, "feels": null, "humidity": null, "wind": null, '
-                              '"code": 0, "desc": "晴", "icon": "sun"}').hours == []
 
 
 # ---------------------------------------------------------------- AI 提供方
@@ -270,7 +187,7 @@ def test_deepseek_path_forces_respond_tool():
     class FakeMessages:
         def create(self, **kw):
             seen.update(kw)
-            block = SimpleNamespace(type="tool_use", name="respond", input={"reply": "好的", "fridge": []})
+            block = SimpleNamespace(type="tool_use", name="respond", input={"reply": "好的", "todos": []})
             return SimpleNamespace(content=[block], stop_reason="tool_use", model="deepseek-flash")
 
     client = SimpleNamespace(messages=FakeMessages())
@@ -294,7 +211,7 @@ def test_deepseek_parallel_respond_calls_are_merged():
     data, _ = llm._deepseek(SimpleNamespace(messages=FakeMessages()), "deepseek-flash", "off", "sys", "hi",
                               AssistantResult)
     assert [t.title for t in data.todos] == ["买牛奶"] and [m.title for m in data.memos] == ["护照"]
-    assert data.reply == "好的，明早八点提醒你。护照位置记下了。" and data.show == "todos" and data.timer is None
+    assert data.reply == "好的，明早八点提醒你。护照位置记下了。" and data.show == "todos"
 
 
 def test_provider_and_model_selection():
@@ -309,26 +226,24 @@ def test_provider_and_model_selection():
 
 # ---------------------------------------------------------------- 助手
 
-def test_assistant_applies_every_domain(monkeypatch):
-    monkeypatch.setattr(weather, "_get_json", lambda url, params: FAKE_GEO if "geocoding" in url else FAKE_FORECAST)
+def test_assistant_applies_reminders_and_memos(monkeypatch):
     tomorrow = (clock.today() + timedelta(days=1)).isoformat()
     captured = {}
+    claude_watch.handle({"session_id": "s1", "cwd": "/home/me/paper"}, "UserPromptSubmit")
 
     def fake_structured(system, user, schema):
         captured["user"] = user
         return AssistantResult(
-            fridge=[ItemOp(action="add", name="牛奶", quantity=2, unit="盒")],
-            todos=[TodoOp(action="add", title="起床", due_date=tomorrow, due_time="07:00", remind=True)],
-            memos=[MemoOp(action="add", title="车位", body="B2 层 C 区")],
-            timer=TimerOp(action="start_countdown", seconds=600),
-            weather_place="Chelmsford, United Kingdom",
-            reply="都记好了。"), "claude-haiku-5-5"
+            todos=[TodoOp(action="add", title="评审会", due_date=tomorrow, due_time="15:00", remind=True)],
+            memos=[MemoOp(action="add", title="测试服务器", body="地址 10.0.0.8，账号 test")],
+            show="memos", reply="都记好了。"), "claude-haiku-5-5"
     monkeypatch.setattr(llm, "structured", fake_structured)
-    out = assistant.run("一句话说了好多事")
-    assert not out.error and out.reply == "都记好了。" and out.show == "weather"
-    assert len(out.changes) == 5, out.changes
-    assert inventory.list_items()[0].name == "牛奶" and todos.list_open()[0].remind
-    assert "用户说：一句话说了好多事" in captured["user"] and "现在：" in captured["user"]
+    out = assistant.run("明天三点提醒我评审会，再记一下测试服务器地址")
+    assert not out.error and out.reply == "都记好了。" and out.show == "memos"
+    assert len(out.changes) == 2, out.changes
+    assert todos.list_open()[0].remind and memos.list_memos()[0].title == "测试服务器"
+    assert "用户说：明天三点提醒我评审会" in captured["user"] and "现在：" in captured["user"]
+    assert "paper（在干活）" in captured["user"]
     # 第二句能看到上一句的对话
     assistant.run("再来一句")
     assert "最近对话" in captured["user"] and "都记好了" in captured["user"]

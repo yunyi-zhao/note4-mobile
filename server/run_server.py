@@ -16,7 +16,6 @@ Ubuntu 挂载它。也可以用环境变量 NOTE4_DATA。都没给时用 server/
 from __future__ import annotations
 
 import os
-import site
 import socket
 import sys
 import time
@@ -116,10 +115,6 @@ def main() -> int:
         print(why or f"OK {Path(init).expanduser()}")
         return 1 if why else 0
 
-    addons = ROOT.parent / "addons"  # Windows：install_agent_sdk.ps1 装的 Claude Agent SDK（拍小票核对超市网站用）
-    if addons.is_dir():
-        # addsitedir 放在最后（和自带的包重复的用自带的），还会处理 .pth（pywin32 靠它找 DLL，mcp 要用）
-        site.addsitedir(str(addons))
     os.environ.setdefault("FRIDGE_PROFILE", "work")
     port = int(_arg("--port") or os.environ.get("FRIDGE_PORT", str(product.DEFAULT_PORT)))
     os.environ["FRIDGE_PORT"] = str(port)

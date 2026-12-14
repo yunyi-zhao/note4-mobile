@@ -7,16 +7,17 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["FRIDGE_NO_MDNS"] = "1"
-os.environ["FRIDGE_NO_BACKGROUND"] = "1"  # 测试里不要后台线程去访问真实天气接口
-os.environ["FRIDGE_NO_AGENT"] = "1"  # 不开真的 Claude Code 会话（小票核对网站）
+os.environ["FRIDGE_NO_BACKGROUND"] = "1"  # 测试里不开后台线程（Claude Code 提醒、画字库）
 
 
 @pytest.fixture(autouse=True)
 def temp_db(tmp_path, monkeypatch):
     monkeypatch.setenv("FRIDGE_DB", str(tmp_path / "fridge.db"))
     # 仓库里的 server/bundled_firmware 有真固件：测试里默认当成没带固件（要用的测试自己换）
-    from app import ota
+    from app import clock, ota
     monkeypatch.setattr(ota, "BUNDLE_DIR", tmp_path / "no-bundled-firmware")
+    # 时区默认跟随电脑：测试里当成认不出（用 Europe/London），不随跑测试的电脑变
+    monkeypatch.setattr(clock, "system_tz", lambda: None)
     yield tmp_path / "fridge.db"
 
 
