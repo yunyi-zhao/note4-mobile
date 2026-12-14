@@ -58,7 +58,7 @@ void Voice::Write(const int16_t* pcm, size_t samples, bool abortable) {
 }
 
 void Voice::Beep(int freq_hz, int ms) {
-    if (!codec_) return;
+    if (!codec_ || !FRIDGE_SPEAKER) return;  // 静音固件：不嘀
     xSemaphoreTake(out_lock_, portMAX_DELAY);
     const size_t n = static_cast<size_t>(FRIDGE_AUDIO_RATE) * ms / 1000;
     std::vector<int16_t> tone(n);
@@ -146,7 +146,7 @@ void Voice::PlayTaskEntry(void* arg) {
 }
 
 void Voice::PlayAsync(int16_t* pcm, size_t samples, uint32_t gen) {
-    if (!codec_ || pcm == nullptr || samples == 0 || gen != gen_ || recording_) {
+    if (!FRIDGE_SPEAKER || !codec_ || pcm == nullptr || samples == 0 || gen != gen_ || recording_) {  // 静音固件：什么都不放
         heap_caps_free(pcm);
         return;
     }

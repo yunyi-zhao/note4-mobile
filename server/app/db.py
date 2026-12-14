@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS claude_sessions (   -- 这台电脑上的 Claude Code
     by_user INTEGER NOT NULL DEFAULT 0   -- 这一轮是你发消息开始的（会话自己醒过来干的做完了不报）
 );
 
-CREATE TABLE IF NOT EXISTS notices (   -- 推给设备的 Claude Code 提醒：设备取走后显示 Claude 页、响一声
+CREATE TABLE IF NOT EXISTS notices (   -- 推给设备的 Claude Code 提醒：设备取走后亮屏显示 Claude 页（不出声）
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     text TEXT NOT NULL,

@@ -1,4 +1,4 @@
-"""音频小工具：WAV 读写、音量估计、Claude Code 提醒的“叮咚”。这个版本不朗读。"""
+"""音频小工具：读设备录音（WAV）、音量估计。这个版本设备完全不出声，不生成任何音频。"""
 
 from __future__ import annotations
 
@@ -11,18 +11,6 @@ import numpy as np
 
 class AudioError(Exception):
     pass
-
-
-def chime(rate: int) -> bytes:
-    """“叮咚”两声（E6 → C6），带淡入淡出，s16le。"""
-    parts = []
-    for freq, dur in ((1318.5, 0.16), (1046.5, 0.26)):
-        t = np.arange(int(rate * dur)) / rate
-        env = np.minimum(1.0, t / 0.01) * np.exp(-t * 6.0)
-        parts.append(np.sin(2 * np.pi * freq * t) * env * 0.45 * 32767)
-        parts.append(np.zeros(int(rate * 0.03)))
-    parts.append(np.zeros(int(rate * 0.12)))
-    return np.concatenate(parts).astype("<i2").tobytes()
 
 
 def read_wav(data: bytes) -> tuple[np.ndarray, int]:

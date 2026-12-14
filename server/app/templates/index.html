@@ -17,7 +17,7 @@
     <table>
       {% for t in today_todos %}
       <tr><td style="width:110px">{% if t.overdue() %}<span class="tag d-urgent">过期</span>{% endif %} {{ t.due_text() }}</td>
-          <td>{{ t.title }}{% if t.remind %} <span class="tag">响铃</span>{% endif %}</td></tr>
+          <td>{{ t.title }}{% if t.remind %} <span class="tag">到点提醒</span>{% endif %}</td></tr>
       {% endfor %}
     </table>
     {% else %}<p class="muted">今天没有安排。</p>{% endif %}
@@ -27,7 +27,7 @@
     <h2>接下来的提醒</h2>
     {% if upcoming %}
     <table>{% for a in upcoming %}<tr><td style="width:140px">{{ a.local().strftime('%m-%d') }} {{ fmt_hm(a.local()) }}</td><td>{{ a.title }}</td></tr>{% endfor %}</table>
-    {% else %}<p class="muted">48 小时内没有要响的提醒。</p>{% endif %}
+    {% else %}<p class="muted">48 小时内没有到点提醒。</p>{% endif %}
   </div>
 
   <div class="card" id="events">

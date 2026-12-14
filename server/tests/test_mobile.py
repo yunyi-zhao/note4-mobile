@@ -156,3 +156,28 @@ def test_font_pack_without_cjk_font_is_not_saved(monkeypatch):
     monkeypatch.setattr(render, "font_path", lambda kind: "/usr/share/fonts/x.ttc")
     fontpack.font_pack()
     assert fontpack._font_file(fontpack._font_key()).read_bytes() == b"NFP1fake"
+
+
+# ---------------------------------------------------------------- 办公室用：设备不出声
+
+def test_firmware_speaker_is_off():
+    """2026-12-14：在办公室用，设备完全不出声（提醒只亮屏、闪灯）。喇叭开关在固件配置里，别被改回去。"""
+    from pathlib import Path
+    cfg = (Path(__file__).resolve().parents[2] / "firmware" / "main" / "fridge_config.h").read_text(encoding="utf-8")
+    assert "#define FRIDGE_SPEAKER 0" in cfg
+
+
+def test_alarm_screen_does_not_talk_about_ringing():
+    from datetime import datetime
+
+    from app import screens
+    from app.render import DeviceStatus
+    seen = []
+    orig = screens.text_w
+    def spy(draw, text, f):
+        seen.append(text)
+        return orig(draw, text, f)
+    import unittest.mock as um
+    with um.patch.object(screens, "text_w", spy):
+        screens.render_alarm("交周报", datetime(2026, 12, 14, 17, 0), "todo", DeviceStatus(), ring=2)
+    assert any("先不提醒了" in t for t in seen) and not any("响" in t for t in seen)

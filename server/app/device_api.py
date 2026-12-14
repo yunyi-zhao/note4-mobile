@@ -1,7 +1,8 @@
 """设备接口（墨水屏固件调用）。所有请求都要带 X-Device-Token。
 
-固件是“瘦终端”：画面全部由这里渲染；设备只负责显示、按键、录音、本地走时和按时响铃。
-这个版本只要语音输入：不给设备任何朗读音频（提醒只嘀嘀响，Claude Code 提醒只响一声“叮咚”）。
+固件是“瘦终端”：画面全部由这里渲染；设备只负责显示、按键、录音、本地走时和按时提醒。
+这个版本在办公室用，设备完全不出声：语音只做输入，不给设备任何音频；提醒到点和 Claude Code 提醒都只亮屏
+（固件 FRIDGE_SPEAKER = 0，提醒时闪指示灯）。
 
   GET  /api/device/config                   开机拿配置（时区、时钟、睡眠间隔、状态条位置、固件更新）
   GET  /api/device/frame?screen=N&have=H    第 N 屏（15000 字节 1bpp）；have 与当前画面相同时 304
@@ -12,8 +13,7 @@
   GET  /api/device/alarms                   接下来 48 小时要响的提醒
   POST /api/device/alarm/ack                {"id":..., "action": "done|snooze|dismiss"}
   POST /api/device/voice                    请求体为 16 位 PCM WAV；返回 JSON（识别出的话、回复、之后显示第几屏）
-  GET  /api/device/task/{id}                Claude Code 提醒（/config 的 "result" 给出 id）：设备显示 Claude 页
-  GET  /api/device/task/{id}/audio          提醒的“叮咚”（裸 PCM s16le，16 kHz）
+  GET  /api/device/task/{id}                Claude Code 提醒（/config 的 "result" 给出 id）：设备显示 Claude 页，不出声
   GET  /api/device/firmware/{version}       无线更新用的固件 .bin（/config 的 "ota" 里给出地址、大小、SHA-256；见 ota.py）
   GET  /api/device/offline/font             设备自己画中文用的字库（GB2312，16 / 20 px；见 fontpack.py）
   GET  /api/device/anim?screen=N            Claude 页的小动画
@@ -34,7 +34,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import alarms, audio, claude_screen, claude_watch, clock, db, fontpack, ota, pages, render, screens, voice
+from . import alarms, claude_screen, claude_watch, clock, db, fontpack, ota, pages, render, screens, voice
 
 log = logging.getLogger("fridge.device")
 router = APIRouter(prefix="/api/device")
@@ -51,7 +51,6 @@ def poll_seconds() -> int:
 def sleep_seconds() -> int:
     s = db.get_int_setting("sleep_seconds", 1800)
     return min(s, SLEEP_SECONDS_ACTIVE) if claude_watch.active() else s
-DEVICE_AUDIO_RATE = 16_000
 
 
 def _int(v: str | None) -> int | None:
@@ -263,19 +262,8 @@ def task_status(task_id: str, device_id: str = Depends(device_context)) -> JSONR
     voice.remember_view(device_id, render.VoiceView(reply=notice["text"], kind="claude"))
     claude_watch.mark_delivered(task_id)
     return JSONResponse({"status": "done", "answer": notice["text"], "screen": _claude_screen(),
-                         "audio": {"url": f"/api/device/task/{task_id}/audio", "rate": DEVICE_AUDIO_RATE}},
+                         "audio": None},  # 办公室用：只亮屏显示 Claude 页，不出声
                         headers=_time_headers())
-
-
-@router.get("/task/{task_id}/audio")
-def task_audio(task_id: str, device_id: str = Depends(device_context)) -> Response:
-    """不朗读，只响一声“叮咚”，提醒你看屏幕。"""
-    if not task_id.startswith("cc-"):
-        raise HTTPException(status_code=404)
-    return Response(content=_CHIME, media_type="application/octet-stream")
-
-
-_CHIME = audio.chime(DEVICE_AUDIO_RATE)
 
 
 def _claude_screen() -> int:

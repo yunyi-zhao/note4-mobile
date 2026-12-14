@@ -1139,7 +1139,7 @@ bool FridgeApp::ShowLocalAlarm(const std::string& title, int64_t at, bool is_tim
     if (!is_timer) {  // 和 Ring() 里一样算还会不会再响（次数上限由后端的 alarm_repeat_window_s 决定）
         const bool again = g_rtc.repeat_s > 0 && static_cast<int64_t>(rings + 1) * g_rtc.repeat_s <= g_rtc.repeat_window_s;
         const std::string note = again ? "不按键确认的话，" + std::to_string(g_rtc.repeat_s / 60) + " 分钟后再提醒"
-                                 : rings ? std::string("这是最后一次，不确认就先不响了（待办还在）")
+                                 : rings ? std::string("这是最后一次，不确认就先不提醒了（待办还在）")
                                          : std::string();
         if (!note.empty()) cjk::Draw(c, (400 - cjk::Width(note, cjk::kSmall)) / 2, 238, note, cjk::kSmall);
     }

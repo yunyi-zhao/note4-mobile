@@ -56,7 +56,7 @@ def test_alarms_and_ack(client, device_headers):
     aid = lst["alarms"][0]["id"]
     r = client.get(f"/api/device/frame?view=alarm&alarm={aid}", headers=device_headers)
     assert r.status_code == 200 and r.headers["x-view"] == "alarm"
-    # 不朗读：没有提醒的语音（设备拿不到就只嘀嘀响）
+    # 设备不出声：没有提醒的语音（设备拿不到就只亮屏、闪灯）
     assert client.get(f"/api/device/alarm/{aid}/audio", headers=device_headers).status_code == 404
     r = client.post("/api/device/alarm/ack", json={"id": aid, "action": "done"}, headers=device_headers)
     assert r.json()["ok"] and todos.get(tid).done

@@ -1,4 +1,5 @@
-"""提醒调度：把“要响铃的待办”汇总成设备要响铃的时刻列表。
+"""提醒调度：把“到点要提醒的待办”汇总成设备要提醒的时刻列表。设备不出声：到点亮屏显示提醒页、闪指示灯
+（下面说的“响”都是指这个）。
 
 每个提醒有稳定的 id（同一条重复待办的每一次都不同）。设备响铃后回报 done / snooze / dismiss，
 回报过的 id 不会再出现在列表里。
@@ -93,11 +94,11 @@ def note_rang(alarm_id: str, ring: int = 0) -> None:
         return
     when = a.local().strftime("%H:%M")
     if ring:
-        last = "；这是最后一次，再不确认就先不响了" if is_last_ring(ring) else ""
-        text = f"再次响铃：{a.title}（{when}，第 {ring + 1} 次，前面都没人确认{last}）"
+        last = "；这是最后一次，再不确认就先不提醒了" if is_last_ring(ring) else ""
+        text = f"再次提醒：{a.title}（{when}，第 {ring + 1} 次，前面都没人确认{last}）"
     else:
         late = clock.now().timestamp() - a.at
-        text = f"响铃：{a.title}（{when}{f'，晚了 {int(late // 60)} 分钟' if late >= 120 else ''}）"
+        text = f"到点提醒：{a.title}（{when}{f'，晚了 {int(late // 60)} 分钟' if late >= 120 else ''}）"
     db.log_event("alarm", None, text, {"alarm": alarm_id, "ring": ring})
 
 

@@ -1,5 +1,5 @@
 """Claude Code 会话监视：这台电脑上的 Claude Code 通过 HTTP 钩子把事件发到 /api/claude/hook，
-这里汇总成“谁在干活 / 谁在等你确认 / 都做完了”，墨水屏的 Claude 页显示，需要时给设备发提醒（显示 Claude 页、响一声“叮咚”）。
+这里汇总成“谁在干活 / 谁在等你确认 / 都做完了”，墨水屏的 Claude 页显示，需要时给设备发提醒（亮屏显示 Claude 页，不出声）。
 
 钩子在 ~/.claude/settings.json：SessionStart、UserPromptSubmit、PostToolUse、Notification、Stop、SessionEnd
 都是后台运行（async）的 curl，把钩子的输入 JSON POST 到 http://127.0.0.1:8781/api/claude/hook?event=…，
@@ -228,7 +228,7 @@ def _notice(text: str) -> None:
         conn.execute("INSERT INTO notices(id, kind, text, created_at, created_ts) VALUES(?, 'claude', ?, ?, ?)",
                      (nid, text, db.now_iso(), time.time()))
     db.log_event("claude", None, text, {"notice": nid})
-    log.info("claude notice %s: %s", nid, text)  # 设备取走后显示 Claude 页、响一声“叮咚”（不朗读）
+    log.info("claude notice %s: %s", nid, text)  # 设备取走后亮屏显示 Claude 页（不出声）
 
 
 def pending_notice() -> dict[str, Any] | None:

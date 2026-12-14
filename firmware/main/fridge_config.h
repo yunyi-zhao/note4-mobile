@@ -26,6 +26,10 @@
 
 #define FRIDGE_AUDIO_RATE 16000
 
+// 喇叭：办公室用，完全不出声。提醒到点只亮屏、闪指示灯；按住圆键说话时指示灯亮着，不“嘀”。
+// 改成 1 恢复提示音和放音（voice.cc 的 Beep / PlayAsync）
+#define FRIDGE_SPEAKER 0
+
 // 交互参数
 #define FRIDGE_IDLE_SLEEP_MS 60000       // 用电池时无操作多久后进入深睡
 #define FRIDGE_IDLE_HOME_MS 45000        // 无操作多久后自动回首页

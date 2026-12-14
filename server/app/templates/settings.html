@@ -52,8 +52,8 @@
     <label>时间格式<select name="time_format"><option value="24" {% if time_format != '12' %}selected{% endif %}>24 小时</option><option value="12" {% if time_format == '12' %}selected{% endif %}>12 小时</option></select></label>
     <label>首页时钟走时（分钟，0=不走）<input type="number" name="clock_minutes" min="0" max="60" value="{{ s.clock_minutes }}"></label>
     <label>稍后提醒（分钟）<input type="number" name="snooze_minutes" min="1" max="120" value="{{ s.snooze_minutes }}"></label>
-    <label>没确认时每隔几分钟再响（0=只响一次）<input type="number" name="alarm_repeat_minutes" min="0" max="60" value="{{ s.alarm_repeat_minutes }}"></label>
-    <label>没确认时一共最多响几次<input type="number" name="alarm_max_rings" min="1" max="12" value="{{ s.alarm_max_rings }}"></label>
+    <label>没确认时每隔几分钟再提醒（0=只提醒一次）<input type="number" name="alarm_repeat_minutes" min="0" max="60" value="{{ s.alarm_repeat_minutes }}"></label>
+    <label>没确认时一共最多提醒几次<input type="number" name="alarm_max_rings" min="1" max="12" value="{{ s.alarm_max_rings }}"></label>
   </div>
   <div class="row" style="margin-top:10px">
     <label>用电池时多久联网同步一次（秒）<input type="number" name="sleep_seconds" min="300" max="86400" value="{{ s.sleep_seconds }}"></label>

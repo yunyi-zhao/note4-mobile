@@ -144,7 +144,7 @@ def test_missed_alarm_still_rings_late_and_snooze_survives_rollover(monkeypatch,
     for _ in range(2):
         client.get(f"/api/device/frame?view=alarm&alarm={ups[0].id}", headers=device_headers)
     rang = [e for e in db.recent_events(10) if e["source"] == "alarm"]
-    assert len(rang) == 1 and "响铃：吃维生素片（22:00，晚了 20 分钟）" == rang[0]["reply"]
+    assert len(rang) == 1 and "到点提醒：吃维生素片（22:00，晚了 20 分钟）" == rang[0]["reply"]
     alarms.ack(ups[0].id, "snooze")  # 22:20 稍后 10 分钟 → 22:30
     _at(monkeypatch, d0, "23:01")  # 以前 22:30 就会被推到明天，稍后的提醒也没了；现在从稍后的时间算 60 分钟
     assert [a.local().strftime("%H:%M") for a in alarms.upcoming()] == ["22:30"]
@@ -262,7 +262,7 @@ def test_unconfirmed_alarm_rings_again_every_few_minutes(monkeypatch, client, de
         r = client.get(f"/api/device/frame?view=alarm&alarm={aid}&ring={ring}", headers=device_headers)
         assert r.status_code == 200
     rang = [e["reply"] for e in db.recent_events(10) if e["source"] == "alarm"]
-    assert rang == ["再次响铃：吃维生素片（22:00，第 2 次，前面都没人确认）", "响铃：吃维生素片（22:00）"]
+    assert rang == ["再次提醒：吃维生素片（22:00，第 2 次，前面都没人确认）", "到点提醒：吃维生素片（22:00）"]
     _at(monkeypatch, d0, "22:55")  # 一小时内还在列表里，设备照样能再响
     assert [a.id for a in alarms.upcoming()] == [aid]
     db.set_setting("alarm_repeat_minutes", "0")
@@ -272,7 +272,7 @@ def test_unconfirmed_alarm_rings_again_every_few_minutes(monkeypatch, client, de
 
 
 def test_unconfirmed_alarm_stops_after_three_rings(monkeypatch, client, device_headers):
-    """2026-12-05：一直响太烦。没人确认的提醒一共最多响 3 次（次数在设置里改），最后一次写明“先不响了”。"""
+    """2026-12-05：一直响太烦。没人确认的提醒一共最多响 3 次（次数在设置里改），最后一次写明“先不提醒了”。"""
     alarms._rang.clear()
     d0 = clock.today()
     todos.add("交水电费", d0.isoformat(), "20:00", True)

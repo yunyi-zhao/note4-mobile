@@ -1,5 +1,5 @@
 """所有墨水屏页面：首页（时钟 + Claude Code 状态 + 今日安排）、Claude（见 claude_screen.py）、工作计划、待办、
-备忘录、语音结果、提醒响铃。"""
+备忘录、语音结果、提醒到点。"""
 
 from __future__ import annotations
 
@@ -131,7 +131,7 @@ def render_todos(todo_list: list[todos.Todo], page: int, status: DeviceStatus) -
             draw.text((W - 10 - bw, cy - 10), due, font=f_due, fill=BLACK)
         else:
             bw = 0
-        if t.remind:  # 字体里没有铃铛字形，用小圆点表示到点会响铃
+        if t.remind:  # 字体里没有铃铛字形，用小圆点表示到点会提醒（亮屏，不出声）
             draw.ellipse((34, cy - 3, 40, cy + 3), fill=BLACK)
         draw.text((46, cy - 12), ellipsize(draw, t.title, f_title, W - 10 - bw - 12 - 46),
                   font=f_title, fill=BLACK)
@@ -139,7 +139,7 @@ def render_todos(todo_list: list[todos.Todo], page: int, status: DeviceStatus) -
     if not rows:
         draw.text((24, 90), "没有待办", font=font("bold", 26), fill=BLACK)
         draw.text((24, 138), "按住圆键说：“明天早上七点提醒我起床”", font=font("regular", 18), fill=BLACK)
-    draw_footer(draw, "● 会响铃    说“完成…”勾掉    ▲▼ 翻页")
+    draw_footer(draw, "● 到点提醒    说“完成…”勾掉    ▲▼ 翻页")
     return img
 
 
@@ -178,7 +178,7 @@ def render_plan(days: dict[date, list[todos.PlanEntry]], now: datetime, status: 
         draw.text((12 + (lw - text_w(draw, label, f_label)) // 2, cy - 10), label, font=f_label,
                   fill=WHITE if inv else BLACK)
         if e.todo.remind and e.todo.due_time:
-            draw.ellipse((20 + lw, cy - 3, 26 + lw, cy + 3), fill=BLACK)  # 到点会响铃
+            draw.ellipse((20 + lw, cy - 3, 26 + lw, cy + 3), fill=BLACK)  # 到点会提醒
         title = ("✓ " if e.done else "") + e.todo.title + ("  ← 下一项" if e is nxt else "")
         shown_title = ellipsize(draw, title, f_text, W - 42 - lw)
         draw.text((32 + lw, cy - 12), shown_title, font=f_text, fill=BLACK)
@@ -207,7 +207,7 @@ def render_plan(days: dict[date, list[todos.PlanEntry]], now: datetime, status: 
         items = " · ".join(e.todo.title + (f" {clock.fmt_hm(e.at())}" if e.at() else "") for e in es)
         draw.text((104, yy), ellipsize(draw, items, f_small, W - 114), font=f_small, fill=BLACK)
         yy += 22
-    draw_footer(draw, "● 会响铃    说“明天上午写周报”加进计划")
+    draw_footer(draw, "● 到点提醒    说“明天上午写周报”加进计划")
     return img
 
 
@@ -279,12 +279,12 @@ def render_voice(view: VoiceView, status: DeviceStatus) -> Image.Image:
     return img
 
 
-# ---------------------------------------------------------------- 提醒响铃
+# ---------------------------------------------------------------- 提醒到点（设备不出声，只亮屏闪灯）
 
 def render_alarm(title: str, at: datetime, kind: str, status: DeviceStatus, ring: int = 0,
                  repeat_minutes: int = 0) -> Image.Image:
-    """ring：没人确认、第几次再响（0 = 第一次）；repeat_minutes：不按键的话几分钟后再响（0 = 不再响：
-    再响过的最后一次写明“先不响了”）。"""
+    """ring：没人确认、第几次再提醒（0 = 第一次）；repeat_minutes：不按键的话几分钟后再提醒（0 = 不再提醒：
+    再提醒过的最后一次写明“先不提醒了”）。"""
     img, draw = new_canvas()
     draw.rectangle((0, 0, W - 1, 64), fill=BLACK)
     head = f"第 {ring + 1} 次提醒" if ring else "提醒"
@@ -303,7 +303,7 @@ def render_alarm(title: str, at: datetime, kind: str, status: DeviceStatus, ring
         y += 44
     hint = "圆键 完成    ▼ 稍后提醒    ▲ 关闭"
     note = (f"不按键确认的话，{repeat_minutes} 分钟后再提醒" if repeat_minutes else
-            "这是最后一次，不确认就先不响了（待办还在）" if ring else "")
+            "这是最后一次，不确认就先不提醒了（待办还在）" if ring else "")
     if note:
         fn = font("regular", 16)
         draw.text(((W - text_w(draw, note, fn)) // 2, 226), note, font=fn, fill=BLACK)

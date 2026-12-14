@@ -84,8 +84,3 @@ def test_wav_roundtrip_and_silence():
     assert rate == 16000 and np.array_equal(x, y)
     assert audio.rms_dbfs(np.zeros(1000, dtype=np.int16)) < -100
     assert audio.rms_dbfs(x) > -15
-
-
-def test_chime_is_short_and_not_silent():
-    pcm = np.frombuffer(audio.chime(16000), dtype="<i2")
-    assert 0.4 < len(pcm) / 16000 < 1.0 and np.abs(pcm).max() > 8000
