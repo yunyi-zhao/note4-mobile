@@ -14,6 +14,9 @@ os.environ["FRIDGE_NO_AGENT"] = "1"  # 不开真的 Claude Code 会话（小票�
 @pytest.fixture(autouse=True)
 def temp_db(tmp_path, monkeypatch):
     monkeypatch.setenv("FRIDGE_DB", str(tmp_path / "fridge.db"))
+    # 仓库里的 server/bundled_firmware 有真固件：测试里默认当成没带固件（要用的测试自己换）
+    from app import ota
+    monkeypatch.setattr(ota, "BUNDLE_DIR", tmp_path / "no-bundled-firmware")
     yield tmp_path / "fridge.db"
 
 
