@@ -11,3 +11,4 @@ firmware/sdkconfig.old
 firmware/managed_components/
 firmware/main/fridge_config_local.h
 firmware/version.txt
+logs/
