@@ -1,4 +1,4 @@
-"""NOTE4 移动工作助手的发布工具（GitHub 私有仓库 yunyi-zhao/note4-mobile）。
+"""NOTE4 移动工作助手的发布工具（GitHub 公开仓库 yunyi-zhao/note4-mobile）。
 
   python tools/release.py check                 # 泄露检查：仓库里的文件
   python tools/release.py bundle [--firmware X] # 把编译好的通用固件放进 server/bundled_firmware（要提交进仓库，Ubuntu 安装用）
@@ -6,7 +6,7 @@
   python tools/release.py publish [--notes ...] # 检查 → 推送 main → 发 Release（附 NOTE4MobileSetup.exe，代码比 exe 新就重打）
 
 推送和发 Release 是对外的操作：等用户说了再运行 publish。提交说明里不加 Claude 的共同作者行（publish 会检查）。
-仓库第一次推送时用 gh 建成私有仓库。
+仓库第一次推送时用 gh 建仓库（2026-12-14 起是公开的：有链接的人都能看、下载 Release）。
 """
 
 from __future__ import annotations
@@ -88,10 +88,8 @@ def ensure_remote() -> None:
         return
     exists = run(["gh", "repo", "view", REMOTE, "--json", "visibility", "-q", ".visibility"], check_rc=False)
     if exists.returncode != 0:
-        run(["gh", "repo", "create", REMOTE, "--private", "--description", "NOTE4 移动工作助手（双系统笔记本）"])
-        print(f"已建私有仓库 https://github.com/{REMOTE}")
-    elif exists.stdout.strip().upper() != "PRIVATE":
-        raise SystemExit(f"{REMOTE} 已经存在而且不是私有的，先确认")
+        run(["gh", "repo", "create", REMOTE, "--public", "--description", "NOTE4 移动工作助手（双系统笔记本）"])
+        print(f"已建公开仓库 https://github.com/{REMOTE}")
     git("remote", "add", "origin", f"https://github.com/{REMOTE}.git")
 
 

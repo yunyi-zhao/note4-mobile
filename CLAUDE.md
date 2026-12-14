@@ -48,6 +48,8 @@
   -NoAutostart -NoRegister -NoBrowser`，再 `uninstall.ps1 -RemoveData -Quiet`。测 Ubuntu：在 WSL 里假 HOME + 假的
   lsblk / findmnt / sudo / systemctl（2026-12-14 这样测过一整圈）。
 - 推送、发 Release 是对外的操作，等用户明确说了再做：`server\.venv\Scripts\python tools\release.py publish`
-  （先泄露检查；第一次推送时建成**私有**仓库 yunyi-zhao/note4-mobile）。提交用 GitHub 的 noreply 邮箱，
+  （先泄露检查）。仓库 yunyi-zhao/note4-mobile 一开始是私有的，2026-12-14 按用户要求改成**公开**（有链接的人都能看、
+  下载 Release；GitHub 没有“只给有链接的人”这一档），所以泄露检查比什么都重要。早期提交里留着开发电脑的用户目录
+  （`firmware/README.md`，只露出用户名 yunyi，和 GitHub 用户名一样，没有改写历史）。提交用 GitHub 的 noreply 邮箱，
   提交说明里不加 Co-Authored-By / Claude-Session 行。
 - 仓库里不能出现开发电脑的用户目录、key、令牌、家里的 Wi-Fi（`release.py check` 会查）。

@@ -2,6 +2,7 @@
 
 一台 NOTE4 黑白墨水屏跟着你的**双系统笔记本**走，只管三件事：**Claude Code 的工作状态**、**工作提醒**（包括工作计划）
 和**备忘录**。按住圆键说话就能记提醒、记备忘、问 Claude 做完没有；回复只显示在屏幕上。
+在办公室用，设备**完全不出声**：提醒到点和 Claude Code 提醒都只亮屏（提醒时指示灯闪），说话时也没有提示音，指示灯亮着就是在听。
 
 - 笔记本的 **Windows 和 Ubuntu 都装**，两边共用一份数据（放在 Windows 的 NTFS 分区上，Ubuntu 挂载它）。
   开哪个系统，设备就连哪个系统里的后端；在 Windows 里加的提醒，切到 Ubuntu 照样在。
@@ -15,7 +16,7 @@
 
 ### Windows
 
-从 [Releases](https://github.com/yunyi-zhao/note4-mobile/releases) 下载最新的 **NOTE4MobileSetup.exe**（约 40 MB，私有仓库要先登录 GitHub），双击安装。
+从 [Releases](https://github.com/yunyi-zhao/note4-mobile/releases) 下载最新的 **NOTE4MobileSetup.exe**（约 40 MB，不用登录 GitHub），双击安装。
 
 - 安装包是一个文件，自带 Python 和依赖，装的时候不用联网。
 - 没有数字签名：Windows 提示“已保护你的电脑”时，点“更多信息 → 仍要运行”。
@@ -32,7 +33,6 @@
 
 ```bash
 sudo apt install -y git
-gh auth login            # 或者用你自己的 GitHub 登录方式：这是私有仓库
 git clone https://github.com/yunyi-zhao/note4-mobile.git
 cd note4-mobile
 ./install.sh
