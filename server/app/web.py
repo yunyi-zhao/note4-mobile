@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -14,7 +15,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from . import (ai_models, alarms, app_api, audio, claude_launch, claude_watch, clock, db, deepseek, inventory, llm, memos, netinfo,
-               nfc, pages, pairing, receipt_web, receipts, render, research, screens, timers, todos, voice, weather)
+               nfc, pages, pairing, product, receipt_web, receipts, render, research, screens, timers, todos, voice,
+               weather)
 from .device_api import render_frame
 from .inventory import LOCATIONS, ItemOp, days_text
 
@@ -25,6 +27,7 @@ templates.env.globals.update(days_text=days_text, PAGE_NAMES=pages.PAGE_NAMES, R
 templates.env.filters["localtime"] = lambda t: datetime.fromtimestamp(float(t), clock.tz()).strftime("%m-%d %H:%M")
 
 VOICES = {"stella": "海星（女声）", "tide": "暗潮（男声）"}
+OS_LABEL = "Windows" if os.name == "nt" else "Ubuntu"  # 项目文件夹、对外地址两个系统各存各的
 
 
 def _mask(v: str) -> str:
@@ -40,7 +43,7 @@ def _page(request: Request, name: str, tab: str, **ctx) -> HTMLResponse:
     ctx.setdefault("flash", request.query_params.get("msg", ""))
     work = db.profile() == "work"
     ctx.update(tab=tab, now_text=f"{now.month}月{now.day}日 {clock.weekday_cn(now.date())} {clock.fmt_hm(now)}",
-               keys_ok=_keys_ok(), work=work, app_name="工作助手" if work else "墨水屏助手")
+               keys_ok=_keys_ok(), work=work, app_name=product.SHORT_NAME if work else "墨水屏助手")
     return templates.TemplateResponse(request, name, ctx)
 
 
@@ -275,7 +278,7 @@ def delete_item(item_id: int) -> RedirectResponse:
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, q: str = Query("")) -> HTMLResponse:
-    port = request.url.port or 8780
+    port = request.url.port or product.DEFAULT_PORT
     token = db.get_setting("device_token")
     results = weather.geocode(q) if q.strip() else []
     enabled = pages.enabled_pages()
@@ -283,8 +286,8 @@ def settings_page(request: Request, q: str = Query("")) -> HTMLResponse:
         request, "settings.html", "settings",
         ai_tasks=ai_models.options(),
         research_enabled=research.enabled(),
-        claude_launch_enabled=claude_launch.enabled(), claude_projects_dir=db.get_setting("claude_projects_dir"),
-        claude_projects_default=str(claude_launch.projects_dir() or "（工作版要自己填）"),
+        claude_launch_enabled=claude_launch.enabled(), claude_projects_dir=db.get_os_setting("claude_projects_dir"),
+        claude_projects_default=str(claude_launch.projects_dir() or "（要自己填）"), os_label=OS_LABEL,
         claude_exe=claude_launch.claude_exe() or "",
         anthropic_status=_mask(db.get_setting("anthropic_api_key")),
         deepseek_status=_mask(db.get_setting("deepseek_api_key")),
@@ -299,10 +302,10 @@ def settings_page(request: Request, q: str = Query("")) -> HTMLResponse:
         s={k: db.get_setting(k) for k in ("warn_days", "sleep_seconds", "snooze_minutes", "alarm_repeat_minutes",
                                           "alarm_max_rings",
                                           "clock_minutes",
-                                          "pomodoro_last_break", "public_host")},
+                                          "pomodoro_last_break")} | {"public_host": db.get_os_setting("public_host")},
         detected_ip=netinfo.primary_lan_ip() or "", port=port, token=token,
         phone_url=f"{netinfo.base_url(port)}/?t={token}", mdns_host=f"{netinfo.mdns_host()}.local",
-        pair_svg=app_api.pairing_svg(netinfo.base_url(port)),
+        data_dir=str(db.db_path().parent),
     )
 
 
@@ -324,7 +327,7 @@ async def save_ai(request: Request, anthropic_api_key: str = Form(""),
             saved = ai_models.save(task, model, effort)
             if "不支持" in saved:
                 notes.append(saved)
-    db.set_setting("claude_projects_dir", folder)
+    db.set_os_setting("claude_projects_dir", folder)  # Windows 和 Ubuntu 的路径不一样，各存各的
     db.set_setting("claude_launch_enabled", "1" if claude_launch_enabled else "0")
     db.set_setting("research_enabled", "1" if research_enabled else "0")
     db.set_setting("offline_enabled", "1" if offline_enabled else "0")
@@ -367,7 +370,7 @@ def save_general(timezone: str = Form(""), time_format: str = Form("24"), warn_d
         if val.strip().isdigit() and lo <= int(val) <= hi:
             db.set_setting(key, val.strip())
     db.set_setting("pomodoro_last_break", "1" if pomodoro_last_break == "1" else "0")
-    db.set_setting("public_host", public_host.strip())
+    db.set_os_setting("public_host", public_host.strip())
     order = [p for p in pages_order.split(",") if p in pages.PAGE_NAMES]
     if order:
         db.set_setting("pages", ",".join(order))
@@ -434,7 +437,7 @@ async def pair_page(request: Request, just: str = "", at: str = "") -> HTMLRespo
     ssid = "" if just else await run_in_threadpool(pairing.current_wifi)
     return _page(request, "pair.html", "pair", usb=usb, ssid=ssid, just=just, just_at=at,
                  known={d["id"]: d for d in db.list_devices()}, host=netinfo.primary_lan_ip() or "",
-                 mdns=netinfo.mdns_host(), port=request.url.port or 8780)
+                 mdns=netinfo.mdns_host(), port=request.url.port or product.DEFAULT_PORT)
 
 
 @router.post("/pair")
@@ -453,7 +456,7 @@ async def pair_do(request: Request, port: str = Form(...), ssid: str = Form(""),
             elif ssid not in (await run_in_threadpool(pairing.hello, port)).get("wifi", []):
                 return _redirect("/pair", f"要填 “{ssid}” 的密码（这台电脑没存它的密码，设备也没连过它）")
         at = datetime.now().isoformat(timespec="seconds")
-        info = await run_in_threadpool(pairing.pair, port, wifi, request.url.port or 8780)
+        info = await run_in_threadpool(pairing.pair, port, wifi, request.url.port or product.DEFAULT_PORT)
     except pairing.PairError as exc:
         return _redirect("/pair", f"配对失败：{exc}")
     dev = info.get("id") or "设备"

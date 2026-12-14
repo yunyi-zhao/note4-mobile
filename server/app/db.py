@@ -306,6 +306,25 @@ def set_setting(key: str, value: str) -> None:
         )
 
 
+# 双系统笔记本：两个系统共用一个数据库，但有的设置是路径 / 地址，Windows 和 Ubuntu 上不一样（项目文件夹、对外地址），
+# 按系统分开存：<key>@nt / <key>@posix。还没分开存过的（老数据）用不带后缀的那个。
+OS_SPECIFIC_KEYS = {"claude_projects_dir", "public_host"}
+
+
+def os_key(key: str, osname: str | None = None) -> str:
+    return f"{key}@{osname or os.name}"
+
+
+def get_os_setting(key: str) -> str:
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (os_key(key),)).fetchone()
+    return row["value"] if row is not None else get_setting(key)
+
+
+def set_os_setting(key: str, value: str) -> None:
+    set_setting(os_key(key), value)
+
+
 def ensure_device_token() -> str:
     with connect() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = 'device_token'").fetchone()

@@ -1,7 +1,7 @@
 """FastAPI 入口。
 
-  .\\start.ps1                 # 监听 0.0.0.0:8780，设备和手机都在局域网里访问
-  浏览器（本机）：http://127.0.0.1:8780
+  python run_server.py --data <数据文件夹>     # 监听 0.0.0.0:8781，设备和手机都在局域网里访问
+  浏览器（本机）：http://127.0.0.1:8781
 
 访问控制：本机（127.0.0.1）直接放行；局域网里的手机第一次需要带 ?t=<设备令牌> 打开
 （NFC 里写的是 /nfc?t=…，登录后跳到设备正在显示的那一页，见 nfc.py），之后靠 cookie；设备接口单独校验 X-Device-Token，
@@ -18,19 +18,20 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from . import app_api, claude_watch, db, device_api, netinfo, offline, ota, receipt_web, research, weather, web
+from . import app_api, claude_watch, db, device_api, netinfo, offline, ota, product, receipt_web, research, weather, web
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("fridge")
 
-PORT = int(os.environ.get("FRIDGE_PORT", "8780"))
+PORT = int(os.environ.get("FRIDGE_PORT", str(product.DEFAULT_PORT)))
 COOKIE = "fridge_auth"
 _LOOPBACK = {"127.0.0.1", "::1"}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db.apply_profile_env()  # 工作版：FRIDGE_PROFILE=work（安装脚本设的）
+    db.apply_profile_env()  # FRIDGE_PROFILE=work（run_server.py 设的）
+    log.info("database: %s", db.db_path())
     token = db.ensure_device_token()
     try:
         img = ota.publish_bundled()  # 工作版安装包里带的通用固件
@@ -40,6 +41,7 @@ async def lifespan(app: FastAPI):
         log.warning("bundled firmware not published: %s", exc)
     research.mark_interrupted()  # 上次没查完的联网查询（线程已经没了）
     receipt_web.mark_interrupted()  # 上次没核对完的小票
+    claude_watch.forget_before_boot()  # 重启过（可能换了系统）：上次开机时的 Claude Code 会话都不在了
     if os.environ.get("FRIDGE_NO_MDNS") != "1":
         netinfo.start_mdns(PORT)
     if os.environ.get("FRIDGE_NO_BACKGROUND") != "1":
@@ -53,7 +55,7 @@ async def lifespan(app: FastAPI):
     netinfo.stop_mdns()
 
 
-app = FastAPI(title="NOTE4 墨水屏助手", lifespan=lifespan)
+app = FastAPI(title=product.NAME, lifespan=lifespan)
 
 
 @app.middleware("http")

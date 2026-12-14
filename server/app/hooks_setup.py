@@ -1,6 +1,6 @@
-"""把 Claude Code 状态钩子写进 ~/.claude/settings.json（工作版安装脚本调用；家里这台是手动加的，格式一样）。
+"""把 Claude Code 状态钩子写进 ~/.claude/settings.json（Windows 和 Ubuntu 的安装脚本调用，两个系统各有各的设置文件）。
 
-  python -m app.hooks_setup install [--port 8780]
+  python -m app.hooks_setup install [--port 8781]
   python -m app.hooks_setup uninstall
   python -m app.hooks_setup status
 
@@ -19,6 +19,11 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Any
+
+if __package__:
+    from . import product
+else:  # python app/hooks_setup.py
+    import product  # type: ignore[no-redef]
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd")
 MARKERS = ("/api/claude/hook", "hook_post.py")
@@ -105,7 +110,7 @@ def _save(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def install(port: int = 8780, path: Path | None = None) -> Path:
+def install(port: int = product.DEFAULT_PORT, path: Path | None = None) -> Path:
     path = path or settings_path()
     data = _load(path)
     remove_ours(data)
@@ -132,9 +137,9 @@ def installed(path: Path | None = None) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Claude Code 状态钩子（墨水屏助手）")
+    ap = argparse.ArgumentParser(description=f"Claude Code 状态钩子（{product.NAME}）")
     ap.add_argument("action", choices=("install", "uninstall", "status"))
-    ap.add_argument("--port", type=int, default=int(os.environ.get("FRIDGE_PORT", "8780")))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("FRIDGE_PORT", str(product.DEFAULT_PORT))))
     args = ap.parse_args(argv)
     try:
         if args.action == "install":

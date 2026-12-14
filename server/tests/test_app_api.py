@@ -196,6 +196,6 @@ def test_screen_png(client, app_headers):
     assert client.get("/api/app/screen/x.png", headers=app_headers).status_code == 404
 
 
-def test_settings_page_has_pairing_qr(client):
+def test_settings_page_shows_shared_data_folder(client):
     html = client.get("/settings").text
-    assert 'id="pair"' in html and "<svg" in html
+    assert "数据文件夹" in html and "Windows 和 Ubuntu 共用" in html and 'href="/pair"' in html

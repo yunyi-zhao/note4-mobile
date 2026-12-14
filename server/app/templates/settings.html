@@ -51,11 +51,11 @@
   </div>
   <p class="muted" style="font-size:13px">小票读完先按小票估的放进库存，然后在后台开一个 Claude Code 会话，用这台电脑上的 Chrome（Claude in Chrome 扩展）去那家超市的网站（Sainsbury's、Tesco、Waitrose、Asda、Morrisons、Ocado）查每样东西怎么存放、能放多久，再改库存里的位置和到期日。只读网页、只开这家超市的网址。要开着 Chrome、Claude 扩展登录着；这一步用的是这台电脑 Claude Code 的 claude.ai 登录额度（Chrome 扩展只认这个），不是上面的 Anthropic key。</p>
   <div class="row" style="margin-top:10px">
-    <label style="flex:1 1 420px">Claude Code 项目文件夹（语音只能让它去这个文件夹下面的一级文件夹里干活）
+    <label style="flex:1 1 420px">Claude Code 项目文件夹（{{ os_label }} 上的；语音只能让它去这个文件夹下面的一级文件夹里干活。Windows 和 Ubuntu 各填各的）
       <input type="text" name="claude_projects_dir" value="{{ claude_projects_dir }}" placeholder="留空 = {{ claude_projects_default }}"></label>
   </div>
   <p class="muted" style="font-size:13px">对设备说“去 My Projects 里的 cv-studio 项目把上传按钮修一下”，这台电脑上会弹出一个终端窗口，开一个新的 Claude Code 会话去做，权限模式和 Remote Control 跟你平时自己开的一样；设备的 Claude 页能看到它，做完了会提醒。只有设备语音和这台电脑上的网页能开，局域网里的手机网页不行。{% if claude_exe %}claude：{{ claude_exe }}{% else %}<b>没找到 claude.exe，这个功能用不了。</b>{% endif %}</p>
-  <p class="muted" style="font-size:13px">key 只保存在这台电脑的本地数据库（server/data/fridge.db）。Claude 用结构化输出；DeepSeek 走它的 Anthropic 兼容接口（不思考时强制调用工具，思考时让它自己调用）。思考力度越高越准也越慢、越贵；Opus 5.5 和 Fable 5.2 不能不思考。{% if not work %}桌面控制台的“AI 模型”页和小程序设置里也能改，三处是同一份设置。{% endif %}新闻、股价、营业时间这类要联网的问题，由语音指令的 AI 判断后交给上面“联网查询”选的 Claude 带联网搜索去查（需要 Anthropic key；按次计费，比日常指令贵），查好后显示在设备上并朗读。</p>
+  <p class="muted" style="font-size:13px">key 只保存在这台电脑的数据库里（Windows 和 Ubuntu 共用的数据文件夹）。Claude 用结构化输出；DeepSeek 走它的 Anthropic 兼容接口（不思考时强制调用工具，思考时让它自己调用）。思考力度越高越准也越慢、越贵；Opus 5.5 和 Fable 5.2 不能不思考。{% if not work %}桌面控制台的“AI 模型”页和小程序设置里也能改，三处是同一份设置。{% endif %}新闻、股价、营业时间这类要联网的问题，由语音指令的 AI 判断后交给上面“联网查询”选的 Claude 带联网搜索去查（需要 Anthropic key；按次计费，比日常指令贵），查好后显示在设备上并朗读。</p>
   <button type="submit">保存</button>
   <span class="muted">　</span>
   <button type="submit" class="ghost" formaction="/settings/test-ai">测试 AI 连接（一次很小的调用）</button>
@@ -102,7 +102,7 @@
   </div>
   <div class="row" style="margin-top:10px">
     <label>用电池时多久联网同步一次（秒）<input type="number" name="sleep_seconds" min="300" max="86400" value="{{ s.sleep_seconds }}"></label>
-    <label>对外地址（留空自动：{{ detected_ip }}）<input type="text" name="public_host" value="{{ s.public_host }}" placeholder="{{ detected_ip }}"></label>
+    <label>对外地址（{{ os_label }} 上的，留空自动：{{ detected_ip }}）<input type="text" name="public_host" value="{{ s.public_host }}" placeholder="{{ detected_ip }}"></label>
     <label style="flex:0 0 auto"><input type="checkbox" name="pomodoro_last_break" value="1" {% if s.pomodoro_last_break == '1' %}checked{% endif %}> 番茄钟最后一轮后也休息</label>
   </div>
   <h2 style="margin-top:14px">设备页面（拖动排序；拖到下面一行就不显示）</h2>
@@ -130,20 +130,15 @@ function drop(e, box) {
 </script>
 
 <div class="card">
-  <h2>设备连接信息（写进固件）</h2>
+  <h2>设备连接信息（配对时写进设备）</h2>
   <table>
     <tr><th>服务器（mDNS）</th><td><code>{{ mdns_host }}</code> 端口 <code>{{ port }}</code></td></tr>
     <tr><th>服务器（备用 IP）</th><td><code>{{ detected_ip }}</code></td></tr>
     <tr><th>设备令牌</th><td><code>{{ token }}</code></td></tr>
+    <tr><th>数据文件夹</th><td><code>{{ data_dir }}</code>（Windows 和 Ubuntu 共用）</td></tr>
     <tr><th>手机访问地址</th><td><a href="{{ phone_url }}">{{ phone_url }}</a>（设备会把它写进 NFC，手机碰一下即可打开）</td></tr>
   </table>
-  <div id="pair" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0">
-    <div style="background:#fff;line-height:0">{{ pair_svg|safe }}</div>
-    <p class="muted" style="font-size:13px;flex:1 1 240px;margin:0">微信小程序“墨水屏助手”：第一次打开时点“扫码配对”扫这个码（手机要连着家里的 Wi-Fi）。
-      用手机相机扫则直接打开网页版。码里含设备令牌，别发给别人。</p>
-  </div>
-  <p class="muted" style="font-size:13px">刷的是通用固件（工作版那种，不带配置）的设备：用 USB 线插到这台电脑上，到 <a href="/pair">配对设备</a> 页点“配对”就行，不用编译。</p>
-  <p class="muted" style="font-size:13px">生成固件配置：在 server 目录运行 <code>.venv\Scripts\python -m app.firmware_config C:\dev\note4\fridge-firmware</code>，Wi-Fi 名称和密码需要你自己填。</p>
+  <p class="muted" style="font-size:13px">设备用 USB 线插到这台电脑上，到 <a href="/pair">配对设备</a> 页点“配对”。Windows 和 Ubuntu 用的是同一个数据文件夹，配对密钥和 mDNS 名两边一样，所以只要在其中一个系统里配对一次。</p>
   <form method="post" action="/settings/clear/anthropic_api_key" style="display:inline"><button class="danger" type="submit">清除 Anthropic key</button></form>
   <form method="post" action="/settings/clear/deepseek_api_key" style="display:inline"><button class="danger" type="submit">清除 DeepSeek key</button></form>
   <form method="post" action="/settings/clear/offline_deepseek_key" style="display:inline"><button class="danger" type="submit">清除设备用的 DeepSeek key</button></form>

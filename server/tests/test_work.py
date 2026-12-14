@@ -1,6 +1,7 @@
 """工作版：profile、工作计划页、提示词、USB 配对、Claude Code 钩子安装、安装包里带的固件。"""
 
 import json
+import re
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -43,9 +44,13 @@ def test_work_profile_from_env_is_remembered(work, monkeypatch):
     assert pages.enabled_pages() == ["home", "todos"]  # 用户改过的照用
 
 
-def test_work_mdns_name_uses_hostname(work, monkeypatch):
+def test_work_mdns_name_is_random_and_stays_the_same(work, monkeypatch):
+    """双系统：名字存在共用的数据库里，和电脑名无关，Windows 和 Ubuntu 广播的是同一个。"""
     monkeypatch.setattr(netinfo.socket, "gethostname", lambda: "DESKTOP-AB12 Work")
-    assert netinfo.mdns_host() == "note4-desktop-ab12-work"
+    name = netinfo.mdns_host()
+    assert re.fullmatch(r"note4m-[0-9a-f]{6}", name)
+    monkeypatch.setattr(netinfo.socket, "gethostname", lambda: "ubuntu-laptop")
+    assert netinfo.mdns_host() == name == db.get_setting("mdns_name")
     db.set_setting("mdns_name", "My.Box")
     assert netinfo.mdns_host() == "mybox"
 
@@ -234,7 +239,7 @@ def test_pair_writes_token_address_and_wifi(work, fake_usb):
     sent = json.loads(fake_usb.received[-1][len("NOTE4 PAIR "):])
     assert sent["token"] == db.get_setting("device_token")
     assert sent["host"] == "192.168.1.23" and sent["port"] == 8780
-    assert sent["mdns"] == netinfo.mdns_host() and sent["mdns"].startswith("note4-")
+    assert sent["mdns"] == netinfo.mdns_host() and sent["mdns"].startswith("note4m-")
     assert sent["wifi"] == [{"ssid": "Office", "pass": "secret-pass"}]
     ev = db.recent_events(5)[0]
     assert "note4-6ac32c" in ev["reply"] and "secret-pass" not in json.dumps(ev, ensure_ascii=False)

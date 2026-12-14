@@ -83,8 +83,8 @@ def unavailable(store_name: str | None) -> str | None:
     try:
         import claude_agent_sdk  # noqa: F401
     except ImportError:
-        return ("没装 Claude Agent SDK：工作版 Windows 在 PowerShell 里运行 "
-                "& \"$env:LOCALAPPDATA\\NOTE4Work\\server\\install_agent_sdk.ps1\"，Ubuntu 和家里版见 README")
+        return ("没装 Claude Agent SDK：Windows 在 PowerShell 里运行 "
+                "& \"$env:LOCALAPPDATA\\NOTE4Mobile\\server\\install_agent_sdk.ps1\"，Ubuntu 见 README")
     if os.environ.get("FRIDGE_NO_AGENT") == "1":
         return "测试里不开 Claude Code 会话"
     if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):

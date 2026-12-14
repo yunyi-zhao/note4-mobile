@@ -68,11 +68,11 @@ def enabled() -> bool:
 
 
 def projects_dir() -> Path | None:
-    custom = (db.get_setting("claude_projects_dir") or "").strip()
+    custom = (db.get_os_setting("claude_projects_dir") or "").strip()  # Windows 和 Ubuntu 各存各的
     if custom:
         return Path(custom).expanduser()
     if db.profile() == "work":
-        return None  # 工作版装在别的电脑上，不知道项目在哪：要在设置页填
+        return None  # 不知道项目在哪：要在设置页填（两个系统各填各的）
     return db.SERVER_DIR.parents[2]  # fridge/server → 墨水屏 → My Projects
 
 

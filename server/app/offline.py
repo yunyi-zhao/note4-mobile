@@ -164,8 +164,13 @@ def _common(ch: str) -> bool:
 
 
 def _font_key() -> str:
-    paths = [str(render.font_path(kind) or "default") for kind, _, _ in FONT_SIZES]
-    return hashlib.sha1(json.dumps([FONT_FORMAT, FONT_SIZES, FONT_EXTRA, paths]).encode()).hexdigest()[:12]
+    """字库文件的名字只看格式、字号和字符，不看用的是哪个字体文件：双系统笔记本上 Windows（微软雅黑）和
+    Ubuntu（Noto Sans CJK）共用数据文件夹，哪边先画好就都用那一份，换系统时设备不用重新下载 1 MB 字库。"""
+    return hashlib.sha1(json.dumps([FONT_FORMAT, FONT_SIZES, FONT_EXTRA]).encode()).hexdigest()[:12]
+
+
+def _fonts_found() -> bool:
+    return all(render.font_path(kind) for kind, _, _ in FONT_SIZES)
 
 
 def build_font_pack() -> bytes:
@@ -239,11 +244,14 @@ def font_pack(wait: bool = True) -> bytes | None:
         if _font_cache and _font_cache[0] == k:
             return _font_cache[1]
         data = build_font_pack()
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        except OSError as exc:
-            log.warning("could not save the font pack: %s", exc)
+        if not _fonts_found():
+            log.warning("no CJK font found: the offline font pack is not saved (install fonts-noto-cjk)")
+        else:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            except OSError as exc:
+                log.warning("could not save the font pack: %s", exc)
         _font_cache = (k, data)
         return data
 

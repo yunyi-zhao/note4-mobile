@@ -44,7 +44,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import (alarms, audio, claude_screen, claude_watch, clock, db, deepseek, netinfo, nfc, offline, ota, pages,
-               render, research, screens, voice)
+               product, render, research, screens, voice)
 
 log = logging.getLogger("fridge.device")
 router = APIRouter(prefix="/api/device")
@@ -127,7 +127,7 @@ def render_frame(device_id: str, screen: int, view: str | None, alarm_id: str | 
 
 @router.get("/config")
 def config(request: Request, device_id: str = Depends(device_context)) -> JSONResponse:
-    port = request.url.port or 8780
+    port = request.url.port or product.DEFAULT_PORT
     token = db.get_setting("device_token")
     x, y, w, h = render.PATCH_RECT
     glyphs = render.glyph_pack()
