@@ -251,6 +251,6 @@ printf '\033[32m后端在运行：http://127.0.0.1:%s\033[0m\n' "$PORT"
 if command -v ufw >/dev/null 2>&1 && sudo -n ufw status 2>/dev/null | grep -q "Status: active"; then
     echo "ufw 防火墙开着：sudo ufw allow from 192.168.0.0/16 to any port $PORT proto tcp（按你的局域网网段改）"
 fi
-echo "接下来：网页“设置”里填 AI 和语音的 key、天气地点、项目文件夹（Ubuntu 的项目文件夹单独填）。"
+echo "接下来：网页“设置”里填 AI 的 key 和 DeepSeek 语音识别的 key（和 Windows 共用一份数据的话已经填过了）。"
 echo "设备在 Windows 里配对过就不用再配；还没配过的话，用 USB 线插上设备，在“配对设备”页点配对。"
 command -v xdg-open >/dev/null 2>&1 && xdg-open "http://127.0.0.1:$PORT/" >/dev/null 2>&1 || true

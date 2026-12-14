@@ -198,7 +198,7 @@ if (-not $NoStart) {
     Write-Host "后端在运行：http://127.0.0.1:$Port" -ForegroundColor Green
     Write-Host ""
     Write-Host "接下来："
-    Write-Host "  1. 网页「设置」里填 AI 和语音的 key、天气地点；想用语音开 Claude Code 就填项目文件夹（Windows 和 Ubuntu 各填各的）。"
+    Write-Host "  1. 网页「设置」里填 AI 的 key 和 DeepSeek 语音识别的 key（Ubuntu 那边共用，不用再填）。"
     Write-Host "  2. 用 USB 线把设备插到这台电脑上，在「配对设备」页点「配对」。Ubuntu 那边不用再配。"
     Write-Host "  3. Ubuntu：git clone 仓库后 ./install.sh，数据文件夹选这一个（$Data 所在分区挂载后的路径）。"
     if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$Port/pair" }
