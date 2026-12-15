@@ -454,6 +454,13 @@ bool Net::Request(const std::string& path, bool post, const uint8_t* data, size_
         out->connect_failed = true;
         return false;
     }
+    // 路径有的来自后端（固件地址、提醒音频地址）：必须是本机的绝对路径。不以 / 开头、以 @ 开头的路径
+    // 拼上去会变成“ip:port 是用户名、@ 后面才是主机”的地址，令牌就发到别人那里了；控制字符和空格会拆开请求行
+    if (path.empty() || path[0] != '/' ||
+        std::any_of(path.begin(), path.end(), [](char ch) { return static_cast<unsigned char>(ch) <= 0x20; })) {
+        ESP_LOGW(kTag, "refusing request path from server");
+        return false;
+    }
     const std::string url = server_ + path;
     Ctx ctx{out};
     esp_http_client_config_t cfg = {};

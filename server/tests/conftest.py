@@ -26,7 +26,8 @@ def client():
     from fastapi.testclient import TestClient
 
     from app.main import app
-    with TestClient(app, client=("127.0.0.1", 50000)) as c:
+    # 和真的浏览器一样用 http://127.0.0.1:8781 打开（Host 不是 IP / localhost / mDNS 名的请求会被当成 DNS 重绑定拒掉）
+    with TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1:8781") as c:
         yield c
 
 

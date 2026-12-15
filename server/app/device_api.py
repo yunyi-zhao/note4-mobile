@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import time
 from urllib.parse import unquote
 
@@ -34,7 +35,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import alarms, claude_screen, claude_watch, clock, db, fontpack, ota, pages, render, screens, voice
+from . import alarms, claude_screen, claude_watch, clock, db, fontpack, ota, pages, render, screens, security, voice
 
 log = logging.getLogger("fridge.device")
 router = APIRouter(prefix="/api/device")
@@ -60,6 +61,10 @@ def _int(v: str | None) -> int | None:
         return None
 
 
+_DEVICE_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
+VOICE_MAX_BYTES = 8 * 1024 * 1024  # 30 秒 16 kHz 录音约 1 MB
+
+
 def device_context(
     request: Request,
     x_device_token: str | None = Header(default=None),
@@ -71,12 +76,14 @@ def device_context(
     x_ssid: str | None = Header(default=None),
 ) -> str:
     token = db.get_setting("device_token")
-    if not x_device_token or not hmac.compare_digest(x_device_token, token):
+    if not x_device_token or not hmac.compare_digest(x_device_token.encode(), token.encode()):
         raise HTTPException(status_code=401, detail="bad device token")
-    device_id = (x_device_id or "note4").strip()[:32]
+    device_id = (x_device_id or "note4").strip()
+    if not _DEVICE_ID.fullmatch(device_id):  # 设备 id 会出现在网页里：只收字母数字和 - _
+        raise HTTPException(status_code=400, detail="bad device id")
     ssid = unquote(x_ssid)[:32] if x_ssid else None  # 设备按 UTF-8 百分号编码发
     db.touch_device(device_id, request.client.host if request.client else None,
-                    _int(x_battery), _int(x_charging), (x_fw or None), _int(x_rssi), ssid or None)
+                    _int(x_battery), _int(x_charging), (x_fw or "")[:32] or None, _int(x_rssi), ssid or None)
     return device_id
 
 
@@ -229,9 +236,7 @@ async def post_voice(
     wait: int | None = Query(None, description="设备：松开圆键到开始上传的毫秒数"),
     device_id: str = Depends(device_context),
 ) -> JSONResponse:
-    body = await request.body()
-    if len(body) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="audio too large")
+    body = await security.read_capped(request, VOICE_MAX_BYTES)  # 先看大小再读，不把超大的请求整个读进内存
     # 网络请求是阻塞的，放到线程池里跑，别卡住事件循环
     device_ms = {k: v for k, v in (("dev_beep", beep), ("dev_wait", wait)) if v is not None and 0 <= v < 600_000}
     outcome = await run_in_threadpool(voice.handle_voice, body, device_id, device_ms)

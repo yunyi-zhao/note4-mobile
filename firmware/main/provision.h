@@ -20,7 +20,7 @@ enum class State { kIdle, kConnecting, kConnected, kFailed };
 
 // "NOTE4-" + 设备 id 后 6 位（大写）
 std::string ApSsid();
-// SHA-256("note4-ap:" + 设备令牌) 的前 10 个十六进制字符（小写）。后端用同样的算法给小程序
+// 热点密码：每次开机随机生成的 10 个字符（显示在屏上），推不出来
 std::string ApPassword();
 
 // 开热点和网页服务。Net::StartConnect 必须已经调用过（Wi-Fi 驱动已初始化）。会先扫描一次附近的网络（2–3 秒）

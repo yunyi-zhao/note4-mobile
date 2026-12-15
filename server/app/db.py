@@ -190,7 +190,7 @@ PROFILES = ("home", "work")
 # 工作版和家里版默认值不同的设置（数据库里没存过时用）
 WORK_DEFAULTS: dict[str, str] = {}
 
-SECRET_KEYS = {"anthropic_api_key", "deepseek_api_key", "device_token"}
+SECRET_KEYS = {"anthropic_api_key", "deepseek_api_key", "device_token", "web_token"}
 
 
 def get_setting(key: str) -> str:
@@ -200,6 +200,8 @@ def get_setting(key: str) -> str:
         return row["value"]
     if key == "device_token":
         return ensure_device_token()
+    if key == "web_token":
+        return ensure_web_token()
     if key in WORK_DEFAULTS and profile() == "work":
         return WORK_DEFAULTS[key]
     return DEFAULT_SETTINGS.get(key, "")
@@ -246,18 +248,34 @@ def set_os_setting(key: str, value: str) -> None:
     set_setting(os_key(key), value)
 
 
-def ensure_device_token() -> str:
+def _ensure_secret(key: str) -> str:
     with connect() as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key = 'device_token'").fetchone()
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         if row is not None and row["value"]:
             return row["value"]
         token = secrets.token_urlsafe(18)
         conn.execute(
-            "INSERT INTO settings(key, value) VALUES('device_token', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (token,),
+            "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, token),
         )
         return token
+
+
+def ensure_device_token() -> str:
+    """设备的令牌（配对时写进设备，设备每个请求都带）。"""
+    return _ensure_secret("device_token")
+
+
+def ensure_web_token() -> str:
+    """手机等局域网里的浏览器打开网页用的令牌（?t= 和 cookie）。和设备令牌分开：设备的令牌在局域网里明文传，
+    被人截到了也只能冒充设备，进不了网页（网页能看全部备忘、改设置）。"""
+    return _ensure_secret("web_token")
+
+
+def rotate_web_token() -> str:
+    """换一个手机访问令牌：以前的链接和手机上的登录全部作废。"""
+    set_setting("web_token", "")
+    return ensure_web_token()
 
 
 def get_int_setting(key: str, default: int) -> int:

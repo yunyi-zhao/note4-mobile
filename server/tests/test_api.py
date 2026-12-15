@@ -126,11 +126,13 @@ def test_web_pages_forms_and_lan_auth(client, device_headers):
     assert "Claude Code" in home and "冰箱" not in home and "天气" not in home
 
     from app.main import app
-    token = device_headers["X-Device-Token"]
-    with TestClient(app, client=("192.168.1.50", 5555)) as lan:
+    token = db.ensure_web_token()
+    with TestClient(app, client=("192.168.1.50", 5555), base_url="http://192.168.1.10:8781") as lan:
         assert lan.get("/").status_code == 401
+        assert lan.get(f"/?t={device_headers['X-Device-Token']}").status_code == 401  # 设备令牌进不了网页
         r = lan.get(f"/?t={token}", follow_redirects=False)
-        assert r.status_code == 303 and "fridge_auth" in r.headers["set-cookie"]
+        # cookie 名和家用版（fridge_auth）不一样：cookie 不分端口，两个版本在同一台电脑上会互相顶掉
+        assert r.status_code == 303 and "note4m_auth" in r.headers["set-cookie"]
         assert lan.get("/").status_code == 200  # cookie 已保存
 
 

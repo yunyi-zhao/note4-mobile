@@ -52,4 +52,26 @@
   下载 Release；GitHub 没有“只给有链接的人”这一档），所以泄露检查比什么都重要。早期提交里留着开发电脑的用户目录
   （`firmware/README.md`，只露出用户名 yunyi，和 GitHub 用户名一样，没有改写历史）。提交用 GitHub 的 noreply 邮箱，
   提交说明里不加 Co-Authored-By / Claude-Session 行。
-- 仓库里不能出现开发电脑的用户目录、key、令牌、家里的 Wi-Fi（`release.py check` 会查）。
+- 仓库里不能出现开发电脑的用户目录、key、令牌、家里的 Wi-Fi、私钥（`release.py check` 会查）。
+
+## 安全（2026-12-15 仓库公开后做的一轮，别改回去）
+
+- **固件签名**：`sdkconfig.defaults` 开了 `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`（RSA，不开 Secure Boot、不烧 eFuse）。
+  新固件必须用和设备上正在跑的那个**同一把私钥**签名，`esp_ota_end` 才收。私钥是 `firmware/ota_signing_key.pem`
+  （`.gitignore` 的 `*.pem`，泄露检查也查 `PRIVATE KEY`），备份在 `C:\dev\note4\keys\`。**丢了私钥就再也推不了无线更新**，
+  只能插 USB 刷。`tools/build_firmware.ps1` 没有私钥会停下，编完验签名；`release.py bundle` 拒收没签名的固件。
+  设备只升不降（`ota::IsNewer`）。
+- **固件里后端给的数据都当不可信**：区域坐标过 `Display::RectOk`；`patch_rect` 的缓冲按整屏分配；动画帧长度变了重新下；
+  时钟字模包检查在屏幕内；字库包的长度检查不能溢出；请求路径必须以 `/` 开头、没有控制字符；离线包一律不装（会删掉旧的）；
+  配网热点密码每次开机随机生成。
+- **后端**（`app/security.py`）：Host 白名单（IP、localhost、本机 mDNS 名、对外地址）防 DNS 重绑定；非 GET 请求要同源
+  （`Origin` / `Sec-Fetch-Site`），不带这两个头的（curl 钩子）放行；带 `Forwarded` / `X-Forwarded-*` / `Via` 的不算本机，
+  uvicorn `proxy_headers=False`。手机用的 `web_token` 和设备的 `device_token` 分开，设置页可以换 `web_token`，
+  网页上不显示设备令牌，日志里的 `?t=` 打码。模板里不要把数据拼进 `onclick` 之类的内联脚本（用 `data-*`）。
+  设备 id 只收 `[A-Za-z0-9_-]{1,32}`。请求体用 `security.read_capped` 限大小。测试在 `tests/test_security.py`。
+- **安装**：防火墙规则只在 Private / Domain 网络；Windows 数据文件夹 `icacls` 只给当前用户和 SYSTEM，不用别的账户建的文件夹；
+  Ubuntu 挂载 `umask=077`。数据文件夹不能是整个盘 / 挂载点 / 用户目录 / 有别的文件的文件夹（`run_server.unsafe_data_dir`），
+  卸载删数据只删我们的文件（`run_server.py --remove-data`）。依赖按 `server/requirements-lock.txt`（带 SHA-256）装，
+  改了 `requirements-server.txt` 要重新生成（命令在 `tools/build_exe.py` 开头）。
+- **还没做的**：设备和后端之间是明文 HTTP、设备令牌明文传（要做的话：请求用令牌做 HMAC 签名，或者给后端配自签名证书、
+  配对时把证书写进设备）。设备 NVS 没加密（USB 能读出 Wi-Fi 密码）。

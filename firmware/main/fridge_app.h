@@ -162,6 +162,7 @@ private:
     // 页面小动画（Claude 页的小人）：后端在帧头 X-Anim 里给区域、帧数、间隔，设备循环局刷这一块
     uint8_t* anim_frames_ = nullptr;
     std::string anim_hash_;
+    size_t anim_len_ = 0;  // anim_frames_ 的字节数（帧数 × 每帧大小），尺寸变了要重新下载
     int anim_rect_[4] = {0, 0, 0, 0};
     int anim_n_ = 0;
     int anim_ms_ = 1500;

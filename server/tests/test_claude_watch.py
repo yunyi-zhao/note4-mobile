@@ -50,7 +50,7 @@ def test_late_tool_event_after_stop_is_ignored(client):
 
 def test_hook_rejects_lan_clients():
     from app.main import app
-    with TestClient(app, client=("192.168.1.50", 50000)) as lan:
+    with TestClient(app, client=("192.168.1.50", 50000), base_url="http://192.168.1.10:8781") as lan:
         r = lan.post("/api/claude/hook", json={"session_id": "x", "hook_event_name": "Stop"})
         assert r.status_code in (401, 403)
     assert _state("x") is None

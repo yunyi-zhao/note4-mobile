@@ -15,6 +15,8 @@ param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'NOTE4Mobile'), [string]$Data
       [switch]$NoHooks, [switch]$NoFirewall, [switch]$NoAutostart, [switch]$NoStart, [switch]$NoRegister,
       [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
+# Python 用 UTF-8 输出（-X utf8），这里也按 UTF-8 读，提示里的中文不乱码
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $ProgressPreference = 'SilentlyContinue'
 $AppName = 'NOTE4 移动工作助手'
 $Host.UI.RawUI.WindowTitle = "$AppName 安装"
@@ -60,6 +62,13 @@ if (-not $Data) {
     $Data = if ($answer.Trim()) { $answer.Trim().Trim('"') } else { $default }
 }
 $Data = [IO.Path]::GetFullPath($Data)
+if ($Data.TrimEnd('\') -eq ([IO.Path]::GetPathRoot($Data)).TrimEnd('\')) { $Data = Join-Path $Data 'NOTE4Mobile' }  # 选了整个盘：放到下面的文件夹里
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+if ((Test-Path $Data) -and -not (Test-Path (Join-Path $Data '.note4-data'))) {
+    # 别的账户可以在盘符根目录下先建好这个文件夹（文件夹的所有者能改权限），然后读到我们的 key
+    $owner = (Get-Acl $Data).Owner
+    if ($owner -ne $me.Name -and $owner -notmatch '\\Administrators$') { Fail "$Data 是别的账户（$owner）建的：换一个文件夹" }
+}
 $drive = [IO.Path]::GetPathRoot($Data)
 $fs = (Get-Volume -FilePath $drive -ErrorAction SilentlyContinue).FileSystem
 if ($fs -and $fs -ne 'NTFS') { Write-Warning "$drive 是 $fs，不是 NTFS：Ubuntu 可能读写不了，双系统共用数据要放在 NTFS 分区上。" }
@@ -87,26 +96,42 @@ try {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 $version = (Get-Content (Join-Path $Dest 'version.txt') -Raw).Trim()
-& $py -c "import fastapi, uvicorn, PIL, numpy, serial, zeroconf; print('Python OK')"
+# -s -E：不读用户目录里的 site-packages、不看 PYTHON* 环境变量（万一有人“以管理员身份运行”安装程序，
+# 别人放在那里的 .pth 不会跟着以管理员身份执行）
+& $py -s -E -X utf8 -c "import fastapi, uvicorn, PIL, numpy, serial, zeroconf; print('Python OK')"
 if ($LASTEXITCODE -ne 0) { Fail "自带的 Python 跑不起来" }
 
-$init = & $py (Join-Path $server 'run_server.py') --init-data $Data
+$init = & $py -s -E -X utf8 (Join-Path $server 'run_server.py') --init-data $Data
 if ($LASTEXITCODE -ne 0) { Fail "数据文件夹用不了：$init" }
-Write-Host "数据文件夹：$Data"
+# 数据文件夹里有 API key 和配对密钥：只给自己和 SYSTEM（默认继承盘符根目录的权限，别的账户也能改）
+icacls $Data /inheritance:r /grant:r "*$($me.User.Value):(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Warning "没能把数据文件夹设成只有你能访问（icacls $LASTEXITCODE）" }
+$global:LASTEXITCODE = 0
+Write-Host "数据文件夹：$Data（只有你的账户能访问）"
 @{ data = $Data; port = $Port; version = $version } | ConvertTo-Json | Set-Content -Path $conf -Encoding UTF8
 
 if (-not $NoHooks) {
     Step "Claude Code 状态钩子（~\.claude\settings.json，只加我们那几条，原文件先备份）"
     Push-Location $server
-    try { & $py -m app.hooks_setup install --port $Port } finally { Pop-Location }
+    try { & $py -s -E -X utf8 -m app.hooks_setup install --port $Port } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail "写钩子失败" }
 }
 
 # ---------------------------------------------------------------- 要管理员权限的两件事：防火墙、快速启动
 $admin = @()
-if (-not $NoFirewall -and -not (Get-NetFirewallRule -DisplayName "NOTE4 Mobile $Port" -ErrorAction SilentlyContinue)) {
-    $admin += "New-NetFirewallRule -DisplayName 'NOTE4 Mobile $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null"
-    $admin += "if (-not (Get-NetFirewallRule -DisplayName 'NOTE4 Mobile mDNS' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName 'NOTE4 Mobile mDNS' -Direction Inbound -Protocol UDP -LocalPort 5353 -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null }"
+# 只在“专用 / 域”网络上放行：咖啡馆、酒店这种“公用网络”上不开端口。公司 Wi-Fi 要在 Windows 里设成“专用网络”
+# （设置 > 网络和 Internet > 这个 Wi-Fi 的属性），设备才连得上。老版本建的规则是 Profile Any：改过来
+$fwProfiles = 'Private,Domain'
+if (-not $NoFirewall) {
+    foreach ($rule in @(@{ Name = "NOTE4 Mobile $Port"; Proto = 'TCP'; LocalPort = $Port },
+                        @{ Name = 'NOTE4 Mobile mDNS'; Proto = 'UDP'; LocalPort = 5353 })) {
+        $existing = Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue
+        if (-not $existing) {
+            $admin += "New-NetFirewallRule -DisplayName '$($rule.Name)' -Direction Inbound -Protocol $($rule.Proto) -LocalPort $($rule.LocalPort) -Action Allow -Profile $fwProfiles -RemoteAddress LocalSubnet | Out-Null"
+        } elseif ("$($existing.Profile)" -notmatch '^(Private, Domain|Domain, Private)$') {
+            $admin += "Set-NetFirewallRule -DisplayName '$($rule.Name)' -Profile $fwProfiles"
+        }
+    }
 }
 $powerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
 $fastStartup = (Get-ItemProperty $powerKey -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
@@ -120,13 +145,15 @@ if ($admin.Count -gt 0) {
         if ($isAdmin) { Invoke-Expression $cmd }
         else {
             Write-Host "会弹出一个管理员确认，点「是」。"
-            Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
+            Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd
         }
     } catch {
         Write-Warning "没有拿到管理员权限（取消了确认？）。可以再运行一次安装程序。"
     }
     if (-not $NoFirewall) {
-        if (Get-NetFirewallRule -DisplayName "NOTE4 Mobile $Port" -ErrorAction SilentlyContinue) { Write-Host "防火墙：已放行" }
+        if (Get-NetFirewallRule -DisplayName "NOTE4 Mobile $Port" -ErrorAction SilentlyContinue) {
+            Write-Host "防火墙：已放行（只在专用 / 域网络上）。公司 Wi-Fi 要在 Windows 里设成「专用网络」，设备才连得上。"
+        }
         else { Write-Warning "防火墙没放行：设备会连不上这台电脑。" }
     }
     if (-not $KeepFastStartup) {

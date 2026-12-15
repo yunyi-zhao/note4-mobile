@@ -88,10 +88,12 @@ function drop(e, box) {
   <table>
     <tr><th>服务器（mDNS）</th><td><code>{{ mdns_host }}</code> 端口 <code>{{ port }}</code></td></tr>
     <tr><th>服务器（备用 IP）</th><td><code>{{ detected_ip }}</code></td></tr>
-    <tr><th>设备令牌</th><td><code>{{ token }}</code></td></tr>
+    <tr><th>设备令牌</th><td>配对时自动写进设备，不在网页上显示</td></tr>
     <tr><th>数据文件夹</th><td><code>{{ data_dir }}</code>（Windows 和 Ubuntu 共用）</td></tr>
-    <tr><th>手机访问地址</th><td><a href="{{ phone_url }}">{{ phone_url }}</a>（手机和电脑在同一个网络里时可以打开）</td></tr>
+    <tr><th>手机访问地址</th><td><a href="{{ phone_url }}">{{ phone_url }}</a>（手机和电脑在同一个网络里时可以打开。
+      拿到这个链接的人都能看你的备忘录和待办，别发给别人）</td></tr>
   </table>
+  <form method="post" action="/settings/rotate-web-token" style="display:inline" data-confirm="换一个手机访问地址？以前的链接和手机上的登录都会作废。" onsubmit="return confirm(this.dataset.confirm)"><button class="ghost" type="submit">换一个手机访问地址</button></form>
   <p class="muted" style="font-size:13px">设备用 USB 线插到这台电脑上，到 <a href="/pair">配对设备</a> 页点“配对”。Windows 和 Ubuntu 用的是同一个数据文件夹，配对密钥和 mDNS 名两边一样，所以只要在其中一个系统里配对一次。</p>
   <form method="post" action="/settings/clear/anthropic_api_key" style="display:inline"><button class="danger" type="submit">清除 Anthropic key</button></form>
   <form method="post" action="/settings/clear/deepseek_api_key" style="display:inline"><button class="danger" type="submit">清除 DeepSeek key</button></form>

@@ -343,7 +343,15 @@ bool FridgeApp::FetchConfig(bool interactive, int timeout_ms, bool rediscover) {
     }
     const cJSON* rect = cJSON_GetObjectItem(root, "patch_rect");
     if (cJSON_IsArray(rect) && cJSON_GetArraySize(rect) == 4) {
-        for (int i = 0; i < 4; ++i) patch_rect_[i] = cJSON_GetArrayItem(rect, i)->valueint;
+        int v[4];
+        bool nums = true;
+        for (int i = 0; i < 4; ++i) {
+            const cJSON* e = cJSON_GetArrayItem(rect, i);
+            nums = nums && cJSON_IsNumber(e);
+            v[i] = nums ? e->valueint : 0;
+        }
+        // 后端给的区域要整个落在屏幕里（不可信的数据：越界的话后面按它拷贝会写出缓冲区）
+        if (nums && Display::RectOk(v[0], v[1], v[2], v[3])) std::memcpy(patch_rect_, v, sizeof(v));
     }
     const cJSON* result = cJSON_GetObjectItem(root, "result");
     if (!busy_ && cJSON_IsString(result) && result->valuestring[0] && task_id_.empty()) {
@@ -528,20 +536,13 @@ bool FridgeApp::FlushOutbox() {
     return offline::ItemCount() == 0;
 }
 
+// NOTE4 移动工作助手不用离线模式：后端（或者冒充后端的人）给什么离线包都不装——包里的“DeepSeek 地址”
+// 可以指向别人的服务器，电脑不在时录音就发过去了。以前存过的连 key 一起删掉（每次开机查一次）。
 void FridgeApp::UpdateOfflineKit() {
-    if (!kit_known_) return;  // 老后端：没有离线模式
-    if (kit_wanted_.empty()) {
-        offline::Remove();    // 设置里关掉了：连 key 一起删
-        return;
-    }
-    if (kit_wanted_ == offline::Version()) return;
-    HttpResult r;
-    if (!net_.Get("/api/device/offline/kit", &r, 10000)) return;
-    if (r.status == 200) {
-        offline::Install(r.body, r.len);
-    } else if (r.status == 404) {
-        offline::Remove();
-    }
+    static bool checked = false;
+    if (checked) return;
+    checked = true;
+    offline::Remove();
 }
 
 // 中文字库约 1 MB，只在醒着时取一次（失败了十分钟后再试）
@@ -660,7 +661,7 @@ std::string FridgeApp::NowText() const {
 // 只在闲着的时候做（不在录音、读回复、等查询结果，也没有没送出去的提醒确认——重启会丢掉 RTC 内存）；
 // 不插 USB 时电量要够。失败了这次醒来就不再试，下次同步再说（同一版本最多试 ota::kMaxTries 次）。
 void FridgeApp::MaybeUpdate(bool interactive) {
-    if (!ota_offer_.valid() || ota_offer_.version == ota::Version()) return;
+    if (!ota_offer_.valid() || !ota::IsNewer(ota_offer_.version)) return;  // 只升级，不降级
     if (busy_ || voice_.recording() || Speaking() || !task_id_.empty() || g_rtc.ack_count > 0) return;
     if (view_ != View::kScreen || (interactive && keys_.Pending()) || !net_.Connected()) return;
     UpdateStatus();
@@ -684,13 +685,14 @@ void FridgeApp::MaybeUpdate(bool interactive) {
 }
 
 void FridgeApp::LoadPatches(bool fetch) {
-    const size_t len = static_cast<size_t>(patch_rect_[2]) * patch_rect_[3] / 8;
+    const size_t len = static_cast<size_t>(patch_rect_[2]) * patch_rect_[3] / 8;  // patch_rect_ 已检查过在屏幕内
     const struct { const char* kind; blobstore::Slot slot; uint8_t** dst; } items[] = {
         {"listening", blobstore::kPatchListen, &patch_listen_},
         {"thinking", blobstore::kPatchThink, &patch_think_},
     };
     for (const auto& it : items) {
-        if (*it.dst == nullptr) *it.dst = static_cast<uint8_t*>(heap_caps_malloc(len, MALLOC_CAP_8BIT));
+        // 按整屏大小分配：/config 之后可能换一个更大的区域，缓冲区不能比 len 小
+        if (*it.dst == nullptr) *it.dst = static_cast<uint8_t*>(heap_caps_malloc(Display::kFrameBytes, MALLOC_CAP_SPIRAM));
         if (*it.dst == nullptr) continue;
         bool have = blobstore::Read(it.slot, *it.dst, len) == len;
         HttpResult r;
@@ -812,17 +814,17 @@ void FridgeApp::UpdateAnim(const HttpResult& r, bool shown_new) {
     const std::string spec = r.Header("x-anim");
     int x = 0, y = 0, w = 0, h = 0, n = 0, ms = 0;
     if (spec.empty() || std::sscanf(spec.c_str(), "%d,%d,%d,%d,%d,%d", &x, &y, &w, &h, &n, &ms) != 6 || n < 2 ||
-        n > 8 || w <= 0 || h <= 0 || (x % 8) != 0 || (w % 8) != 0 || x + w > 400 || y + h > 300) {
+        n > 8 || !Display::RectOk(x, y, w, h)) {
         anim_n_ = 0;
         return;
     }
     const std::string hash = r.Header("x-anim-hash");
-    if (hash != anim_hash_ || anim_frames_ == nullptr) {
+    const size_t len = static_cast<size_t>(w / 8) * h * n;
+    if (hash != anim_hash_ || anim_frames_ == nullptr || len != anim_len_) {  // 尺寸变了也重新下（旧帧不够长）
         if (!interactive_) {  // 短唤醒马上又睡，不动画，也不用下载
             anim_n_ = 0;
             return;
         }
-        const size_t len = static_cast<size_t>(w / 8) * h * n;
         HttpResult a;
         char path[48];
         std::snprintf(path, sizeof(path), "/api/device/anim?screen=%d", g_rtc.screen);
@@ -832,6 +834,7 @@ void FridgeApp::UpdateAnim(const HttpResult& r, bool shown_new) {
         }
         heap_caps_free(anim_frames_);
         anim_frames_ = a.Release();
+        anim_len_ = len;
         anim_hash_ = hash;
         anim_until_ms_ = NowMs() + kAnimWindowMs;
     }

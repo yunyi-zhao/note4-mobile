@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import shutil
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -54,8 +55,9 @@ def _ours(hook: Any, ports: tuple[int, ...] = ()) -> bool:
     """我们的钩子：带 TAG 标记的；或者第一版（2026-12-14 v2026.12.14-1907，没带标记）写的、发到 ports 里端口的。"""
     if not isinstance(hook, dict):
         return False
-    cmd = str(hook.get("command", ""))
-    if TAG in cmd:
+    cmd = str(hook.get("command", "")).strip()
+    # 按 hook_command 生成的结尾认，不是“命令里有 note4-mobile 就算”（python ~/code/note4-mobile/x.py 是别人的）
+    if cmd.endswith(f'&app={TAG}" || true') or cmd.endswith(f" {TAG} || true"):
         return True
     return any(f"127.0.0.1:{p}/api/claude/hook" in cmd or ("hook_post.py" in cmd and f" {p} || true" in cmd)
                for p in ports)
@@ -115,6 +117,8 @@ def _save(path: Path, data: dict[str, Any]) -> None:
         shutil.copy2(path, backup)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if path.exists():  # 保留原来的权限（settings.json 里可能有 env 里的密钥，原来是 0600 就还是 0600）
+        os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
     os.replace(tmp, path)
 
 

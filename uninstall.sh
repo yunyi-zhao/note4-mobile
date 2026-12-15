@@ -19,14 +19,18 @@ fi
 systemctl --user disable --now note4-mobile.service 2>/dev/null || true
 rm -f "$UNIT"
 systemctl --user daemon-reload 2>/dev/null || true
+NOTE=""
 if [ -x "$SERVER/.venv/bin/python" ]; then
     (cd "$SERVER" && .venv/bin/python -m app.hooks_setup uninstall) || true
+    # 只删我们写的文件（数据库、固件、字库、标记文件），文件夹空了才删；没有标记文件的文件夹不碰。
+    # 以前是 rm -rf 整个文件夹：数据文件夹选成了整个分区的话会删光
+    if [ "${1:-}" = "--remove-data" ] && [ -n "$SAVED_DATA" ]; then
+        NOTE="$("$SERVER/.venv/bin/python" "$SERVER/run_server.py" --remove-data "$SAVED_DATA" || true)"
+    fi
 fi
 rm -rf "$DEST"
-# 只删带标记文件的数据文件夹
-if [ "${1:-}" = "--remove-data" ] && [ -n "$SAVED_DATA" ] && [ -f "$SAVED_DATA/.note4-data" ]; then
-    rm -rf "$SAVED_DATA"
-    echo "已删除程序和数据文件夹 $SAVED_DATA"
+if [ -n "$NOTE" ]; then
+    echo "程序已删除。$NOTE"
 elif [ -n "$SAVED_DATA" ]; then
     echo "程序已删除；数据留在 $SAVED_DATA（重新安装、或者 Windows 那边会接着用）"
 else

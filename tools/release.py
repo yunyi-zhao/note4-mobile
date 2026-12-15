@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import shutil
 import subprocess
@@ -107,8 +108,11 @@ def publish(notes: str) -> None:
     shutil.copy2(exe, asset)
     version = pk.check_firmware(pk.bundled_firmware().read_bytes())
     tag = time.strftime("v%Y.%m.%d-%H%M")
+    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
     body = (f"**Windows**：下载 `{EXE_NAME}` 双击安装（自带 Python，装的时候不用联网；没有签名，"
             "Windows 提示“已保护你的电脑”时点“更多信息 → 仍要运行”）。\n\n"
+            f"安装包的 SHA-256：`{digest}`（只从这个页面下载；别人转发的 exe 先在 PowerShell 里 "
+            f"`Get-FileHash {EXE_NAME}` 对一下）\n\n"
             "**Ubuntu**：`git clone` 这个仓库后运行 `./install.sh`，数据文件夹选和 Windows 同一个，见 README。\n\n"
             f"带的设备固件：{version}（后端启动后自动推给设备）。")
     if notes:

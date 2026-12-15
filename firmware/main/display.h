@@ -13,6 +13,11 @@ public:
     static constexpr int kH = ZECTRIX_EPD_PANEL_HEIGHT;
     static constexpr size_t kFrameBytes = ZECTRIX_EPD_1BPP_FRAME_BYTES;
 
+    // 区域整个在屏幕里、x 和宽度 8 对齐、不是空的。后端（或冒充后端的人）给的坐标都要先过这一关
+    static constexpr bool RectOk(int x, int y, int w, int h) {
+        return x >= 0 && y >= 0 && w > 0 && h > 0 && x % 8 == 0 && w % 8 == 0 && w <= kW - x && h <= kH - y;
+    }
+
     esp_err_t Init();
     bool HasBase() const { return valid_; }
 

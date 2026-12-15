@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from . import (ai_models, alarms, claude_watch, clock, db, llm, memos, netinfo, pages, pairing, product, render,
-               screens, todos, voice)
+               screens, security, todos, voice)
 from .device_api import render_frame
 
 log = logging.getLogger("fridge.web")
@@ -25,6 +25,7 @@ templates.env.globals.update(PAGE_NAMES=pages.PAGE_NAMES, REPEATS=todos.REPEATS)
 templates.env.filters["localtime"] = lambda t: datetime.fromtimestamp(float(t), clock.tz()).strftime("%m-%d %H:%M")
 
 OS_LABEL = "Windows" if os.name == "nt" else "Ubuntu"  # 对外地址两个系统各存各的
+HOOK_MAX_BYTES = 16 * 1024 * 1024  # Claude Code 钩子发来的 JSON（PostToolUse 带着工具输出，可能不小）
 
 
 def _mask(v: str) -> str:
@@ -167,7 +168,7 @@ def delete_memo(memo_id: int) -> RedirectResponse:
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request) -> HTMLResponse:
     port = request.url.port or product.DEFAULT_PORT
-    token = db.get_setting("device_token")
+    web_token = db.ensure_web_token()  # 手机访问用的，和设备令牌分开；设备令牌不在网页上显示
     enabled = pages.enabled_pages()
     return _page(
         request, "settings.html", "settings",
@@ -182,8 +183,8 @@ def settings_page(request: Request) -> HTMLResponse:
         s={k: db.get_setting(k) for k in ("sleep_seconds", "snooze_minutes", "alarm_repeat_minutes",
                                           "alarm_max_rings", "clock_minutes")}
           | {"public_host": db.get_os_setting("public_host")},
-        detected_ip=netinfo.primary_lan_ip() or "", port=port, token=token,
-        phone_url=f"{netinfo.base_url(port)}/?t={token}", mdns_host=f"{netinfo.mdns_host()}.local",
+        detected_ip=netinfo.primary_lan_ip() or "", port=port,
+        phone_url=f"{netinfo.base_url(port)}/?t={web_token}", mdns_host=f"{netinfo.mdns_host()}.local",
         data_dir=str(db.db_path().parent),
     )
 
@@ -228,6 +229,14 @@ def save_general(timezone: str = Form(""), time_format: str = Form("24"),
     return _redirect("/settings", "已保存")
 
 
+@router.post("/settings/rotate-web-token")
+def rotate_web_token(request: Request) -> RedirectResponse:
+    """换一个手机访问地址：以前发出去的链接、手机上的登录全部作废。只能在这台电脑上点。"""
+    _local_only(request)
+    db.rotate_web_token()
+    return _redirect("/settings", "手机访问地址已经换了，以前的链接和手机上的登录都作废了")
+
+
 @router.post("/settings/clear/{key}")
 def clear_key(key: str) -> RedirectResponse:
     if key in ("anthropic_api_key", "deepseek_api_key"):
@@ -249,10 +258,11 @@ async def test_ai() -> RedirectResponse:
 async def claude_hook(request: Request, event: str | None = Query(None)) -> Response:
     """Claude Code 钩子（~/.claude/settings.json 里后台运行的 curl）发来的事件。只收本机的；返回空内容
     （万一以后换成 HTTP 钩子：UserPromptSubmit、SessionStart 的返回内容会被塞进 Claude 的上下文）。"""
-    if (request.client.host if request.client else "") not in ("127.0.0.1", "::1"):
+    if not security.is_loopback(request):
         raise HTTPException(status_code=403)
+    body = await security.read_capped(request, HOOK_MAX_BYTES)
     try:  # 编码坏了的字节（比如命令行转过码的路径）不要让整条事件作废
-        payload = json.loads((await request.body()).decode("utf-8", "replace"))
+        payload = json.loads(body.decode("utf-8", "replace"))
     except ValueError:
         payload = {}
     if isinstance(payload, dict):
@@ -262,12 +272,9 @@ async def claude_hook(request: Request, event: str | None = Query(None)) -> Resp
 
 # ---------------------------------------------------------------- 配对设备（USB）
 
-_LOOPBACK = {"127.0.0.1", "::1"}
-
-
 def _local_only(request: Request) -> None:
-    """配对要读这台电脑存的 Wi-Fi 密码、往 USB 口写东西：只让这台电脑自己的浏览器用。"""
-    if (request.client.host if request.client else "") not in _LOOPBACK:
+    """配对要读这台电脑存的 Wi-Fi 密码、往 USB 口写东西：只让这台电脑自己的浏览器用（经过代理转进来的不算）。"""
+    if not security.is_loopback(request):
         raise HTTPException(403, "只能在这台电脑上配对设备")
 
 

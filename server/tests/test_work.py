@@ -266,8 +266,8 @@ def test_pair_page_is_local_only(client, fake_usb):
     from fastapi.testclient import TestClient
 
     from app.main import app
-    with TestClient(app, client=("192.168.1.50", 40000)) as lan:
-        assert lan.get("/pair", params={"t": db.get_setting("device_token")}, follow_redirects=True).status_code == 403
+    with TestClient(app, client=("192.168.1.50", 40000), base_url="http://192.168.1.10:8781") as lan:
+        assert lan.get("/pair", params={"t": db.ensure_web_token()}, follow_redirects=True).status_code == 403
     r = client.get("/pair")
     assert r.status_code == 200 and "note4-6ac32c" in r.text and "COM9" in r.text
 

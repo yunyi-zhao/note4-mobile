@@ -3,6 +3,7 @@ Windows 是“启动”文件夹里的快捷方式（pythonw，不开窗口）�
 
   python run_server.py [--port 8781] [--data <数据文件夹>]
   python run_server.py --init-data <数据文件夹>     # 安装脚本用：建文件夹、放标记文件、检查能不能写
+  python run_server.py --remove-data <数据文件夹>   # 卸载脚本用：只删我们写的文件，文件夹空了才删文件夹
   浏览器打开 http://127.0.0.1:8781
 
 --data 是两个系统共用的数据文件夹（数据库、推送的固件、字库），双系统笔记本上一般在 Windows 的 NTFS 分区里，
@@ -30,6 +31,7 @@ from app import product  # noqa: E402
 MAX_LOG = 5 * 1024 * 1024
 DATA_WAIT_S = 120.0
 EXIT_NO_DATA = 2
+EXIT_PORT_BUSY = 3
 
 
 def _port_busy(port: int) -> bool:
@@ -74,8 +76,26 @@ def check_data_dir(folder: Path, wait_s: float = DATA_WAIT_S) -> str | None:
     return writable(folder)
 
 
+def unsafe_data_dir(folder: Path) -> str | None:
+    """不能当数据文件夹的地方（卸载时“连数据一起删”会删到别的东西）。返回原因或 None。
+    已经有标记文件的（升级、另一个系统里装过）照用。"""
+    if (folder / product.DATA_MARKER).is_file():
+        return None
+    f = folder.resolve() if folder.exists() else folder.absolute()
+    if f == Path(f.anchor) or (f.is_dir() and os.path.ismount(f)):
+        return f"{f} 是整个分区（盘符根目录 / 挂载点）：在它下面用一个单独的文件夹，比如 {f / product.WINDOWS_DIR}"
+    if f == Path.home().resolve():
+        return "不能直接用你的用户目录：在它下面用一个单独的文件夹"
+    if f.is_dir() and not (f / product.DATA_MARKER).exists() and any(f.iterdir()):
+        return f"{f} 里已经有别的文件了：选一个新的或者空的文件夹"
+    return None
+
+
 def init_data_dir(folder: Path) -> str | None:
     """安装脚本用：建好数据文件夹并放标记文件。返回 None 或失败原因。"""
+    why = unsafe_data_dir(folder)
+    if why:
+        return why
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -88,6 +108,31 @@ def init_data_dir(folder: Path) -> str | None:
         marker.write_text(f"{product.NAME} 的数据文件夹（Windows 和 Ubuntu 共用）。别删这个文件。\n",
                           encoding="utf-8")
     return None
+
+
+def remove_data_dir(folder: Path) -> str:
+    """卸载时“连数据一起删”：只删我们自己写的文件（数据库、推送的固件、字库、标记文件），
+    文件夹空了才删文件夹。以前是整个文件夹递归删除，文件夹选错了（比如整个分区）就会删光。"""
+    if not (folder / product.DATA_MARKER).is_file():
+        return f"{folder} 里没有标记文件 {product.DATA_MARKER}，不是我们的数据文件夹，没删"
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        (folder / (product.DB_NAME + suffix)).unlink(missing_ok=True)
+    for f in [*folder.glob("offline_font_*.bin"), *folder.glob(".write-test-*")]:
+        f.unlink(missing_ok=True)
+    fw = folder / "firmware"
+    if fw.is_dir():
+        for f in fw.glob("*.bin"):
+            f.unlink(missing_ok=True)
+        try:
+            fw.rmdir()
+        except OSError:
+            pass
+    (folder / product.DATA_MARKER).unlink(missing_ok=True)
+    try:
+        folder.rmdir()
+    except OSError:
+        return f"数据删掉了；{folder} 里还有别的文件，文件夹留着"
+    return f"已删除数据文件夹 {folder}"
 
 
 def _alert(text: str) -> None:
@@ -114,6 +159,10 @@ def main() -> int:
         why = init_data_dir(Path(init).expanduser())
         print(why or f"OK {Path(init).expanduser()}")
         return 1 if why else 0
+    remove = _arg("--remove-data")
+    if remove:  # 卸载脚本用
+        print(remove_data_dir(Path(remove).expanduser()))
+        return 0
 
     os.environ.setdefault("FRIDGE_PROFILE", "work")
     port = int(_arg("--port") or os.environ.get("FRIDGE_PORT", str(product.DEFAULT_PORT)))
@@ -142,11 +191,15 @@ def main() -> int:
         print(f"data folder: {folder}", flush=True)
 
     if _port_busy(port):
-        print(f"port {port} is already in use - backend already running?", flush=True)
-        return 0
+        # 不当成正常退出：Ubuntu 的 systemd（Restart=on-failure）过一会儿会再试。端口被别的程序占着的话，
+        # Claude Code 钩子的数据会发给那个程序，所以要让人看得见
+        print(f"port {port} is already in use - backend already running, or another program holds it", flush=True)
+        return EXIT_PORT_BUSY
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port=port, log_level="info", use_colors=False)
+    # proxy_headers=False：不信 X-Forwarded-For，request.client 就是真正连进来的那一端
+    # （否则本机上的反向代理带个 X-Forwarded-For: 127.0.0.1 就能冒充“本机”）
+    uvicorn.run("app.main:app", host="0.0.0.0", port=port, log_level="info", use_colors=False, proxy_headers=False)
     return 0
 
 

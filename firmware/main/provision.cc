@@ -1,6 +1,7 @@
 #include "provision.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -16,7 +17,7 @@
 #include "fridge_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "mbedtls/sha256.h"
+#include "esp_random.h"
 #include "net.h"
 #include "pair.h"
 #include "ota.h"
@@ -287,13 +288,20 @@ std::string ApSsid() {
     return buf;
 }
 
+// 热点密码：每次开机随机生成（屏幕上显示），不再由令牌推出来——没配对的设备令牌是空的，
+// 以前所有没配对的设备密码都一样，看了公开代码就能算出来。去掉了容易看错的 0/o、1/l/i
 std::string ApPassword() {
-    const std::string in = std::string("note4-ap:") + pair::Get().token;
-    uint8_t d[32];
-    mbedtls_sha256(reinterpret_cast<const unsigned char*>(in.data()), in.size(), d, 0);
-    char hex[11];
-    for (int i = 0; i < 5; ++i) std::snprintf(hex + 2 * i, 3, "%02x", d[i]);
-    return hex;
+    static std::string pass;
+    if (pass.empty()) {
+        constexpr char kAlphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
+        constexpr size_t kN = sizeof(kAlphabet) - 1;
+        while (pass.size() < 10) {
+            const uint32_t r = esp_random();  // Wi-Fi 开着时是真随机数
+            if (r >= UINT32_MAX - UINT32_MAX % kN) continue;  // 去掉取余的偏差
+            pass += kAlphabet[r % kN];
+        }
+    }
+    return pass;
 }
 
 bool Start(Net* net) {

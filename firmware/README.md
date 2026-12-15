@@ -58,8 +58,16 @@ idf.py -B build-generic -DNOTE4_GENERIC=1 -p COM4 flash
 - 版本号 = 工程根目录 `version.txt` 里的时间戳（如 `20261129.193015`），ESP-IDF 编进 `esp_app_desc`，
   设备每个请求都用 `X-Fw` 头报给后端。控制台每次编译前自动写它；手动 `idf.py build` 前想让它算新版本，
   就自己改一下这个文件（`version.txt` 不进 git）。
-- 无线更新：控制台“编译并无线推送”。设备同步时 `/config` 里有 `ota`（版本、大小、SHA-256、地址）且比自己新，
+- 无线更新：设备同步时 `/config` 里有 `ota`（版本、大小、SHA-256、地址）且**比自己新**（不降级），
   就在闲着时（不插 USB 要电量 ≥ 30%）下载到 PSRAM，核对工程名、版本和 SHA-256，写进另一个程序槽（`main/ota.cc`），重启。
+- **签名**：`sdkconfig.defaults` 开了“只认签过名的应用”（`CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`，RSA-3072，
+  不开 Secure Boot、不烧 eFuse）。写完新固件时 `esp_ota_end` 用**正在跑的固件里的公钥**验新固件的签名，
+  对不上就不装——同一个 Wi-Fi 里冒充后端的人推不了自己的固件。编译时用 `firmware/ota_signing_key.pem` 自动签名
+  （私钥不进仓库，`build_firmware.ps1` 没有私钥会停下、编完会验签名）。
+  - 第一个签名版本要用 USB 刷进去（之前没签名的固件里没有公钥，验不了，但也不拒收签了名的固件）。
+  - 私钥丢了 = 设备再也收不了无线更新，只能 USB 刷一个用新私钥签的固件。备份好。
+  - fork 这个仓库自己编译的话，自己生成一把：
+    `python -m espsecure generate_signing_key --version 2 --scheme rsa3072 firmware\ota_signing_key.pem`
 - 退回：开了 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`。新固件第一次启动处于待确认，`/config` 成功后才确认；
   待确认期间不深睡，开机 5 分钟内没连上后端就主动退回旧版本（深睡醒来引导程序为了快不检查这个，只能由程序自己退）；
   启动就崩溃时由引导程序退回。同一版本最多试 3 次，记在 NVS（命名空间 `ota`）。
@@ -89,7 +97,7 @@ idf.py -B build-generic -DNOTE4_GENERIC=1 -p COM4 flash
 - 开机（不是深睡醒来）连不上 Wi-Fi 时屏上提示“Hold UP 3s for Wi-Fi setup”，不会自己开热点（费电）；
   醒着时没网，状态条也会这样提示。▲ 不能唤醒深睡，先按圆键或 ▼ 叫醒再长按 ▲。
 - 配网模式（`main/provision.cc`）：Wi-Fi 切到 AP+STA，热点名 `NOTE4-` + 设备 id 后 6 位大写（如 `NOTE4-6AC124`），
-  WPA2，密码 = `SHA-256("note4-ap:" + 设备令牌)` 的前 10 个十六进制字符（小写），也显示在屏上，最多连 2 台；
+  WPA2，密码是每次开机随机生成的 10 个字符，只显示在屏上（以前由令牌推算，没配对的设备都一样，已改掉），最多连 2 台；
   设备地址 192.168.4.1。小程序从后端拿到同样的热点名和密码，自己连上去。进入时先扫一次附近的网络。
 - 设备上的 HTTP 接口（端口 80，JSON，除了 WPA2 密码不另外验证）：
 

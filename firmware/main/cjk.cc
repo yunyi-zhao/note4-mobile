@@ -56,7 +56,7 @@ bool Parse(uint8_t* data, size_t len, Font* f) {
         s.line_h = e[2];
         const uint32_t off = Rd32(e + 4);
         const size_t need = static_cast<size_t>(n) * (1 + static_cast<size_t>(s.h) * s.row_bytes);
-        if (s.h <= 0 || s.row_bytes <= 0 || s.row_bytes > 4 || off + need > len) return false;
+        if (s.h <= 0 || s.row_bytes <= 0 || s.row_bytes > 4 || off > len || need > len - off) return false;  // 不写成 off + need：会溢出绕回
         s.widths = data + off;
         s.bitmaps = data + off + n;
     }

@@ -44,6 +44,21 @@ void ToHex(const uint8_t* d, size_t n, char* out) {
 
 const char* Version() { return esp_app_get_description()->version; }
 
+namespace {
+bool Stamp(const std::string& v) {  // YYYYMMDD.HHMMSS
+    if (v.size() != 15 || v[8] != '.') return false;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (i != 8 && (v[i] < '0' || v[i] > '9')) return false;
+    }
+    return true;
+}
+}  // namespace
+
+bool IsNewer(const std::string& version) {
+    const std::string cur = Version();
+    return Stamp(version) && Stamp(cur) && version > cur;
+}
+
 bool PendingVerify() {
     const esp_partition_t* running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
@@ -79,7 +94,13 @@ bool ShouldTry(const std::string& version) {
     return true;
 }
 
+// 后端只是“提供”新固件：真正决定装不装的是这里的检查和 esp_ota_end 里的签名校验
+// （CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT：新固件必须用和正在跑的这个同一把私钥签过名，见 firmware/README.md）
 bool Install(Net& net, const Offer& offer) {
+    if (!IsNewer(offer.version)) {
+        ESP_LOGW(kTag, "refusing %s: not newer than %s", offer.version.c_str(), Version());
+        return false;
+    }
     const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
     if (part == nullptr || offer.size > part->size) {
         ESP_LOGE(kTag, "no OTA slot for %u bytes", static_cast<unsigned>(offer.size));

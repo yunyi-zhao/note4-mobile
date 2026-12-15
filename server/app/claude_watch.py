@@ -74,8 +74,8 @@ def project_label(cwd: Any) -> str:
     p = PureWindowsPath(str(cwd))
     name = p.name or str(cwd)
     if name.lower() in GENERIC_DIRS and p.parent.name:
-        return f"{p.parent.name}/{name}"
-    return name
+        name = f"{p.parent.name}/{name}"
+    return name[:60]  # 钩子发来的路径不限长：截短，屏幕上也放不下
 
 
 def _row(r: Any) -> Session:

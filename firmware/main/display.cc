@@ -105,7 +105,7 @@ esp_err_t Display::Show(const uint8_t* frame, bool force_full) {
 }
 
 esp_err_t Display::ShowPatch(const uint8_t* bits, int x, int y, int w, int h) {
-    if (!valid_ || (x % 8) != 0 || (w % 8) != 0 || x + w > kW || y + h > kH) {
+    if (!valid_ || !RectOk(x, y, w, h)) {
         return ESP_ERR_INVALID_STATE;
     }
     // 先把补丁合到一份完整画面里，再按普通局刷处理

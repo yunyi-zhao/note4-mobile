@@ -115,7 +115,10 @@ bool Glyphs::Load(const uint8_t* pack, size_t len) {
     y_ = Le16(pack + 9);
     w_ = Le16(pack + 11);
     h_ = Le16(pack + 13);
-    if (height_ != h_ || (x_ % 8) != 0 || (w_ % 8) != 0) return false;
+    // 时钟区域要整个在 400×300 的屏幕里（字模包来自后端、还会存进 Flash：越界的话每次开机都写坏内存）
+    if (height_ != h_ || w_ <= 0 || h_ <= 0 || (x_ % 8) != 0 || (w_ % 8) != 0 || x_ + w_ > 400 || y_ + h_ > 300) {
+        return false;
+    }
     data_.assign(pack, pack + len);
     size_t off = kHead;
     for (int i = 0; i < count; ++i) {

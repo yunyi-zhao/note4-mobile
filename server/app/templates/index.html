@@ -50,10 +50,11 @@
 <div>
   <div class="card preview">
     <h2>设备画面预览</h2>
-    <img id="pv" src="/preview/screen/0.png?device={{ device_id }}" alt="设备画面">
+    <img id="pv" src="/preview/screen/0.png?device={{ device_id|urlencode }}" alt="设备画面">
+    {# 数据放在 data-src 里，不拼进 onclick 的脚本（拼进去的话 ' 能跳出字符串） #}
     <div class="chips" style="margin-top:8px">
-      {% for s in screen_list %}<button class="ghost" type="button" onclick="document.getElementById('pv').src='/preview/screen/{{ loop.index0 }}.png?device={{ device_id }}&_='+Date.now()">{{ PAGE_NAMES[s.page] }}{% if s.sub %} {{ s.sub + 1 }}{% endif %}</button>{% endfor %}
-      <button class="ghost" type="button" onclick="document.getElementById('pv').src='/preview/voice.png?device={{ device_id }}&_='+Date.now()">语音结果</button>
+      {% for s in screen_list %}<button class="ghost" type="button" data-src="/preview/screen/{{ loop.index0 }}.png?device={{ device_id|urlencode }}" onclick="document.getElementById('pv').src=this.dataset.src+'&_='+Date.now()">{{ PAGE_NAMES[s.page] }}{% if s.sub %} {{ s.sub + 1 }}{% endif %}</button>{% endfor %}
+      <button class="ghost" type="button" data-src="/preview/voice.png?device={{ device_id|urlencode }}" onclick="document.getElementById('pv').src=this.dataset.src+'&_='+Date.now()">语音结果</button>
       <button class="ghost" type="button" onclick="document.getElementById('pv').src='/preview/alarm.png?_='+Date.now()">提醒</button>
     </div>
     <p class="muted" style="font-size:13px">墨水屏上显示的就是这些图（400×300 黑白），设备用 ▲▼ 按这个顺序翻页。首页的时钟由设备每分钟自己走。</p>

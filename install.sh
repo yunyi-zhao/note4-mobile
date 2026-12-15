@@ -42,6 +42,7 @@ MARKER=".note4-data"
 FOLDER="NOTE4Mobile"
 FSTAB="${NOTE4_FSTAB:-/etc/fstab}"   # 测试时换成临时文件
 MNT_ROOT="${NOTE4_MNT_ROOT:-/mnt}"
+UV_VERSION="0.11.21"   # 没装 uv 时下载这个版本的安装脚本（固定版本，不跟着 latest 走）
 
 step() { printf '\n\033[36m== %s\033[0m\n' "$1"; }
 warn() { printf '\033[33m!! %s\033[0m\n' "$1"; }
@@ -84,15 +85,15 @@ export PATH="$HOME/.local/bin:$PATH"
 if ! command -v uv >/dev/null 2>&1; then
     echo "安装 uv（Python 包管理器，装在你的用户目录里）…"
     if command -v curl >/dev/null 2>&1; then
-        curl -LsSf https://astral.sh/uv/install.sh | sh
+        curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO- https://astral.sh/uv/install.sh | sh
+        wget -qO- "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
     else
         die "需要 curl 或 wget 来下载 uv：sudo apt install -y curl"
     fi
 fi
 [ -x "$PY" ] || uv venv --python 3.12 "$SERVER/.venv"
-uv pip install --python "$PY" -r "$SERVER/requirements-server.txt"
+# 依赖按 requirements-lock.txt 装：每个包（包括间接依赖）的版本和 SHA-256 都定死，PyPI 上被换了包也装不进来
 
 # ---------------------------------------------------------------- 数据文件夹（和 Windows 共用）
 # 把 NTFS 分区 $1 写进 /etc/fstab（开机自动挂载）并挂好。输出挂载点。
@@ -101,15 +102,15 @@ fstab_mount() {
     uuid="$(lsblk -no UUID "$dev" | head -n1)"
     label="$(lsblk -no LABEL "$dev" | head -n1)"
     [ -n "$uuid" ] || die "$dev 没有 UUID，没法写进 /etc/fstab"
-    mp="$(awk -v u="UUID=$uuid" -v d="$dev" '$1 !~ /^#/ && ($1 == u || $1 == d) {print $2; exit}' "$FSTAB")"
+    # UUID=… / UUID="…" / /dev/disk/by-uuid/… / 设备名 都算已经写过（不要重复挂载）
     if [ -n "$mp" ]; then
         echo "$FSTAB 里已经有这个分区：挂在 $mp" >&2
     else
         mp="$MNT_ROOT/$(printf '%s' "${label:-windows}" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_-' '_')"
         if command -v ntfs-3g >/dev/null 2>&1 || [ -x /sbin/mount.ntfs-3g ] || [ -x /usr/sbin/mount.ntfs-3g ]; then
-            fstype="ntfs-3g"; opts="uid=$(id -u),gid=$(id -g),umask=022,windows_names,nofail,x-systemd.device-timeout=10s"
+            fstype="ntfs-3g"; opts="uid=$(id -u),gid=$(id -g),umask=077,windows_names,nofail,x-systemd.device-timeout=10s"
         else
-            fstype="ntfs3"; opts="uid=$(id -u),gid=$(id -g),umask=022,nofail,x-systemd.device-timeout=10s"
+            fstype="ntfs3"; opts="uid=$(id -u),gid=$(id -g),umask=077,nofail,x-systemd.device-timeout=10s"
         fi
         echo "要把 $dev（${label:-没有卷标}）写进 $FSTAB，开机自动挂到 $mp：" >&2
         echo "  UUID=$uuid $mp $fstype $opts 0 0" >&2

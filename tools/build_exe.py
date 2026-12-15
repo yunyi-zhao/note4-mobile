@@ -4,7 +4,9 @@
 
 先用 release.py bundle 把编译好的通用固件放进 server/bundled_firmware。做法：
 1. 把 uv 管理的独立 Python 3.12（python-build-standalone，可以整个目录拷走）复制一份，去掉 Tk、头文件、pip、ensurepip；
-   用 uv 把 requirements-server.txt 装进它的 site-packages（Windows x64 的轮子）。
+   用 uv 把 requirements-lock.txt（requirements-server.txt 展开后带 SHA-256 的完整清单）装进它的 site-packages
+   （Windows x64 的轮子）。改了 requirements-server.txt 要重新生成：
+   uv pip compile server/requirements-server.txt --universal --generate-hashes --python-version 3.12 --no-header -o server/requirements-lock.txt
 2. 加上 server 代码（package.py 里的文件清单，含固件），打成 payload.zip。
 3. 用 Windows 自带的 IExpress 把 payload.zip + setup.ps1（installer/exe/）包成自解压 exe，解压后运行 setup.ps1。
    IExpress 不认中文路径，所以在 C:\\dev\\note4\\mobile-exe 里打包，最后复制到 dist/。
@@ -78,8 +80,9 @@ def build() -> Path:
     site.mkdir()
 
     print("安装依赖 …")
+    # 按 requirements-lock.txt 装：间接依赖也定死版本，每个包都核对 SHA-256
     run([UV, "pip", "install", "--python", str(py_dst / "python.exe"), "--target", str(site),
-         "-r", str(pk.SERVER / "requirements-server.txt")])
+         "--require-hashes", "-r", str(pk.SERVER / "requirements-lock.txt")])
     for d in list(site.rglob("__pycache__")):
         shutil.rmtree(d, ignore_errors=True)
 

@@ -28,7 +28,7 @@
     <span class="actions" style="flex:0 0 auto">
       <button type="submit" class="ghost">保存</button>
       <button type="submit" class="ghost" formaction="/todos/{{ t.id }}/complete">完成</button>
-      <button type="submit" class="danger" formaction="/todos/{{ t.id }}/delete" onclick="return confirm('删除“{{ t.title }}”？')">删除</button>
+      <button type="submit" class="danger" formaction="/todos/{{ t.id }}/delete" data-confirm="删除“{{ t.title }}”？" onclick="return confirm(this.dataset.confirm)">删除</button>
     </span>
   </form>
   {% endfor %}

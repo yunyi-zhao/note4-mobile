@@ -31,7 +31,8 @@ SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 HOME_FW_HEADER = Path(r"C:\dev\note4\fridge-firmware\main\fridge_config_local.h")
 HOME_DB = Path.home() / "Desktop" / "My Projects" / "墨水屏" / "fridge" / "server" / "data" / "fridge.db"
 KEY_PATTERNS = [re.compile(rb"sk-ant-[A-Za-z0-9_-]{16,}"), re.compile(rb"\bsk-[A-Za-z0-9]{32,}"),
-                re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}")]
+                re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}"),
+                re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")]  # 固件签名私钥（firmware/ota_signing_key.pem）
 EMAIL_OK = {b"git@github.com"}
 
 
@@ -75,6 +76,9 @@ def check_firmware(data: bytes) -> str:
         raise SystemExit(f"不是本项目的固件（{img.project} {img.version}）")
     if any(s in data for s in home_firmware_secrets()):
         raise SystemExit("这份固件里编译进了 Wi-Fi / 令牌（家用版的固件？）。用 tools\\build_firmware.ps1 编译通用固件")
+    # 签名块（Secure Boot V2 格式）在最后一个 4 KB 扇区开头：0xE7、版本 2。没签名的固件设备会拒收
+    if len(data) < 4096 or len(data) % 4096 or data[-4096] != 0xE7 or data[-4095] != 0x02:
+        raise SystemExit("固件没有签名：用 tools\\build_firmware.ps1 编译（要 firmware\\ota_signing_key.pem）")
     return img.version
 
 

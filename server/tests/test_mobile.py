@@ -76,7 +76,7 @@ def test_main_uses_database_in_data_folder(tmp_path, monkeypatch, isolated_env):
     monkeypatch.setattr(run_server, "_port_busy", lambda port: True)  # 不真的起服务器
     monkeypatch.setattr(run_server.sys, "argv", ["run_server.py", "--data", str(tmp_path), "--port", "8799"])
     monkeypatch.delenv("FRIDGE_DB", raising=False)
-    assert run_server.main() == 0
+    assert run_server.main() == run_server.EXIT_PORT_BUSY  # 端口被占着不算正常退出（systemd 会再试）
     seen["db"] = os.environ["FRIDGE_DB"]
     assert seen["db"] == str(tmp_path / product.DB_NAME)
     assert os.environ["FRIDGE_PORT"] == "8799"

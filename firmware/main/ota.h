@@ -25,6 +25,8 @@ struct Offer {
 };
 
 const char* Version();
+// version 比正在跑的新（两个都是 YYYYMMDD.HHMMSS 才算）。只升级不降级：冒充后端的人推不回有漏洞的旧版本
+bool IsNewer(const std::string& version);
 bool PendingVerify();  // 这次是无线更新后的第一次启动，还没确认
 void MarkValid();
 [[noreturn]] void RollBack();
