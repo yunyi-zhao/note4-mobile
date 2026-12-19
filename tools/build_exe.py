@@ -136,14 +136,17 @@ def _sed(exe: Path, stage: Path) -> str:
     files = ["payload.zip", "setup.ps1", "setup.cmd"]
     lines = [
         "[Version]", "Class=IEXPRESS", "SEDVersion=3",
-        "[Options]", "PackagePurpose=InstallApp", "ShowInstallProgramWindow=1", "HideExtractAnimation=0",
+        # ShowInstallProgramWindow：0 = 正常显示（1 是隐藏：setup.ps1 要在控制台里问数据文件夹，看不见就一直卡着）
+        "[Options]", "PackagePurpose=InstallApp", "ShowInstallProgramWindow=0", "HideExtractAnimation=0",
         "UseLongFileName=1", "InsideCompressed=0", "CAB_FixedSize=0", "CAB_ResvCodeSigning=0", "RebootMode=N",
         "InstallPrompt=%InstallPrompt%", "DisplayLicense=%DisplayLicense%", "FinishMessage=%FinishMessage%",
         "TargetName=%TargetName%", "FriendlyName=%FriendlyName%", "AppLaunched=%AppLaunched%",
         "PostInstallCmd=%PostInstallCmd%", "AdminQuietInstCmd=%AdminQuietInstCmd%",
         "UserQuietInstCmd=%UserQuietInstCmd%", "SourceFiles=SourceFiles",
         "[Strings]", "InstallPrompt=", "DisplayLicense=", "FinishMessage=",
-        f"TargetName={exe}", "FriendlyName=NOTE4 Mobile Setup", "AppLaunched=cmd.exe /c setup.cmd",
+        # 直接写 setup.cmd（wextract 自己用 cmd 跑它）。写成 “cmd.exe /c setup.cmd” 的话，新版 Windows 的
+        # wextract 解压完什么都不运行、退出码还是 0（2026-12 在 Windows 11 26300 上实测；直接 .cmd 或 powershell.exe 可以）
+        f"TargetName={exe}", "FriendlyName=NOTE4 Mobile Setup", "AppLaunched=setup.cmd",
         "PostInstallCmd=<None>", "AdminQuietInstCmd=", "UserQuietInstCmd=",
         *[f'FILE{i}="{f}"' for i, f in enumerate(files)],
         "[SourceFiles]", f"SourceFiles0={stage}\\",
