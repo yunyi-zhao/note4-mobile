@@ -167,12 +167,7 @@ def connect() -> Iterator[sqlite3.Connection]:
 # ---------------------------------------------------------------- settings
 
 DEFAULT_SETTINGS: dict[str, str] = {
-    "anthropic_api_key": "",
     "deepseek_api_key": "",
-    "ai_provider": "claude",            # claude / deepseek
-    "claude_model": "claude-haiku-5-5",
-    "claude_effort": "low",
-    "deepseek_model": "deepseek-flash",
     "sleep_seconds": "900",             # 设备用电池时多久联网同步一次（网页上新加的提醒最多晚这么久才到设备）
     "public_host": "",                  # 设备 / 手机访问用的地址，留空则自动用本机局域网 IP
     "timezone": "",                     # 留空 = 跟随这台电脑的时区
@@ -190,6 +185,7 @@ PROFILES = ("home", "work")
 # 工作版和家里版默认值不同的设置（数据库里没存过时用）
 WORK_DEFAULTS: dict[str, str] = {}
 
+# 旧数据库可能还保留早期版本的密钥，继续按敏感数据处理。
 SECRET_KEYS = {"anthropic_api_key", "deepseek_api_key", "device_token", "web_token"}
 
 

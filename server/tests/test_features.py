@@ -1,5 +1,4 @@
 from datetime import date, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 
@@ -181,47 +180,23 @@ def test_inline_refs_removes_defs():
     assert schema["properties"]["todos"]["items"]["properties"]["repeat"]["enum"][0] == "none"
 
 
-def test_deepseek_path_forces_respond_tool():
-    seen = {}
-
-    class FakeMessages:
-        def create(self, **kw):
-            seen.update(kw)
-            block = SimpleNamespace(type="tool_use", name="respond", input={"reply": "好的", "todos": []})
-            return SimpleNamespace(content=[block], stop_reason="tool_use", model="deepseek-flash")
-
-    client = SimpleNamespace(messages=FakeMessages())
-    data, model = llm._deepseek(client, "deepseek-flash", "off", "sys", "hi", AssistantResult)
-    assert data.reply == "好的" and model == "deepseek-flash"
-    assert seen["tool_choice"] == {"type": "tool", "name": "respond"} and seen["thinking"] == {"type": "disabled"}
-
-
-def test_deepseek_parallel_respond_calls_are_merged():
+def test_deepseek_parallel_respond_calls_are_merged(monkeypatch):
     # V4.1-Flash-1214 会并行调用工具：一句话的几件事拆成几次 respond，一模一样的那次只算一遍
     todo = {"reply": "好的，明早八点提醒你。", "todos": [{"action": "add", "title": "买牛奶", "due_date": "2026-12-15",
                                                      "due_time": "08:00", "remind": True}], "show": "todos"}
     memo = {"reply": "护照位置记下了。", "memos": [{"action": "add", "title": "护照", "body": "书房第二个抽屉"}],
             "show": "memos"}
-    blocks = [SimpleNamespace(type="tool_use", name="respond", input=x) for x in (todo, memo, todo)]
-
-    class FakeMessages:
-        def create(self, **kw):
-            return SimpleNamespace(content=blocks, stop_reason="tool_use", model="deepseek-flash")
-
-    data, _ = llm._deepseek(SimpleNamespace(messages=FakeMessages()), "deepseek-flash", "off", "sys", "hi",
-                              AssistantResult)
+    blocks = [{"type": "tool_use", "name": "respond", "input": x} for x in (todo, memo, todo)]
+    monkeypatch.setattr(llm, "messages", lambda **kw: {"content": blocks, "stop_reason": "tool_use"})
+    data, _ = llm.structured("sys", "hi", AssistantResult)
     assert [t.title for t in data.todos] == ["买牛奶"] and [m.title for m in data.memos] == ["护照"]
     assert data.reply == "好的，明早八点提醒你。护照位置记下了。" and data.show == "todos"
 
 
-def test_provider_and_model_selection():
-    assert llm.provider() == "claude" and llm.current_model() == "claude-haiku-5-5"
-    db.set_setting("ai_provider", "deepseek")
-    assert llm.current_model() == "deepseek-flash"
+def test_requires_deepseek_key():
+    db.set_setting("anthropic_api_key", "old-key")
     with pytest.raises(llm.LLMError, match="DeepSeek API key"):
         llm.structured("s", "u", AssistantResult)
-    assert llm._fallback_kwargs("claude-haiku-5-5") == {}
-    assert llm._fallback_kwargs("claude-sonnet-5-5")["fallbacks"] == "default"
 
 
 # ---------------------------------------------------------------- 助手
@@ -236,7 +211,7 @@ def test_assistant_applies_reminders_and_memos(monkeypatch):
         return AssistantResult(
             todos=[TodoOp(action="add", title="评审会", due_date=tomorrow, due_time="15:00", remind=True)],
             memos=[MemoOp(action="add", title="测试服务器", body="地址 10.0.0.8，账号 test")],
-            show="memos", reply="都记好了。"), "claude-haiku-5-5"
+            show="memos", reply="都记好了。"), "deepseek-flash"
     monkeypatch.setattr(llm, "structured", fake_structured)
     out = assistant.run("明天三点提醒我评审会，再记一下测试服务器地址")
     assert not out.error and out.reply == "都记好了。" and out.show == "memos"

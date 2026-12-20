@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
-from . import (ai_models, alarms, claude_watch, clock, db, llm, memos, netinfo, pages, pairing, product, render,
+from . import (ai_models, alarms, claude_watch, clock, db, deepseek, llm, memos, netinfo, ota, pages, pairing, product, render,
                screens, security, todos, voice)
 from .device_api import render_frame
 
@@ -40,15 +40,8 @@ def _page(request: Request, name: str, tab: str, **ctx) -> HTMLResponse:
     now = clock.now()
     ctx.setdefault("flash", request.query_params.get("msg", ""))
     ctx.update(tab=tab, now_text=f"{now.month}月{now.day}日 {clock.weekday_cn(now.date())} {clock.fmt_hm(now)}",
-               keys_ok=_keys_ok(), work=True, app_name=product.SHORT_NAME)
+               keys_ok=deepseek.has_key(), work=True, app_name=product.SHORT_NAME)
     return templates.TemplateResponse(request, name, ctx)
-
-
-def _keys_ok() -> bool:
-    has_ds = bool(db.get_setting("deepseek_api_key"))
-    if llm.provider() == "deepseek":
-        return has_ds
-    return has_ds and bool(db.get_setting("anthropic_api_key"))
 
 
 def _device_id() -> str:
@@ -65,6 +58,7 @@ def index(request: Request) -> HTMLResponse:
         request, "index.html", "home",
         today_todos=todos.today_items(on), upcoming=alarms.upcoming(limit=5),
         claude_sessions=claude_watch.sessions(), events=db.recent_events(15), devices=db.list_devices(),
+        mobile_firmware=ota.mobile_firmware,
         screen_list=pages.screen_list(), device_id=_device_id(), fmt_hm=clock.fmt_hm,
     )
 
@@ -174,7 +168,6 @@ def settings_page(request: Request) -> HTMLResponse:
         request, "settings.html", "settings",
         ai_tasks=ai_models.options(),
         os_label=OS_LABEL,
-        anthropic_status=_mask(db.get_setting("anthropic_api_key")),
         deepseek_status=_mask(db.get_setting("deepseek_api_key")),
         timezone=db.get_setting("timezone"), tz_effective=clock.tz_name(), timezones=clock.COMMON_TIMEZONES,
         system_tz=clock.system_tz(),
@@ -190,18 +183,16 @@ def settings_page(request: Request) -> HTMLResponse:
 
 
 @router.post("/settings/ai")
-async def save_ai(request: Request, anthropic_api_key: str = Form(""),
+async def save_ai(request: Request,
                   deepseek_api_key: str = Form("")) -> RedirectResponse:
     form = await request.form()
     notes = []
-    for task in ai_models.TASKS:  # 每件事的模型和思考力度（表单里 <任务>_model / <任务>_effort）
-        model, effort = str(form.get(f"{task}_model") or ""), str(form.get(f"{task}_effort") or "")
-        if model and model in ai_models.TASKS[task].models:
-            saved = ai_models.save(task, model, effort)
+    for task in ai_models.TASKS:
+        effort = form.get(f"{task}_effort")
+        if effort is not None:
+            saved = ai_models.save(task, ai_models.MODEL, str(effort))
             if "不支持" in saved:
                 notes.append(saved)
-    if anthropic_api_key.strip():
-        db.set_setting("anthropic_api_key", anthropic_api_key.strip())
     if deepseek_api_key.strip():
         db.set_setting("deepseek_api_key", deepseek_api_key.strip())
     return _redirect("/settings", "已保存" + ("；" + "；".join(notes) if notes else ""))
@@ -239,7 +230,7 @@ def rotate_web_token(request: Request) -> RedirectResponse:
 
 @router.post("/settings/clear/{key}")
 def clear_key(key: str) -> RedirectResponse:
-    if key in ("anthropic_api_key", "deepseek_api_key"):
+    if key == "deepseek_api_key":
         db.set_setting(key, "")
     return _redirect("/settings", "已清除")
 
@@ -248,7 +239,7 @@ def clear_key(key: str) -> RedirectResponse:
 async def test_ai() -> RedirectResponse:
     try:
         model = await run_in_threadpool(llm.check_connection)
-        msg = f"语音 / 文字指令用的 {ai_models.short(llm.current_model())} 连接正常（作答模型 {model}）"
+        msg = f"语音 / 文字指令用的 {ai_models.LABEL} 连接正常（作答模型 {model}）"
     except llm.LLMError as exc:
         msg = f"AI 测试失败：{exc}"
     return _redirect("/settings", msg)

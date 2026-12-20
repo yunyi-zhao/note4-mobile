@@ -143,7 +143,7 @@ def config(request: Request, device_id: str = Depends(device_context)) -> JSONRe
         # 设备睡着时来的 Claude Code 提醒：去 /task/{id} 取
         "result": _pending_result(),
         # 控制台推送了比设备上新的固件：{"version", "size", "sha256", "url"}，设备下载后装进另一个程序槽
-        "ota": ota.offer_for(fw),
+        "ota": ota.offer_for(fw) if ota.mobile_firmware(fw) else None,
         # 离线包恒为 null：这个版本不让设备直连 DeepSeek（设备收到 null 会删掉以前存的离线包和 key）。
         # 中文字库还给：电脑不在线时设备翻看缓存的页面、自己画提醒页要用
         "offline": None,
@@ -162,7 +162,8 @@ def offline_font(device_id: str = Depends(device_context)) -> Response:
 
 @router.get("/firmware/{version}")
 def firmware(version: str, device_id: str = Depends(device_context)) -> FileResponse:
-    path = ota.file_for(version)
+    fw = (db.get_device(device_id) or {}).get("firmware")
+    path = ota.file_for(version) if ota.mobile_firmware(fw) and ota.newer(version, fw) else None
     if path is None:
         raise HTTPException(status_code=404, detail="no such firmware")
     ota.note_download(device_id, version)

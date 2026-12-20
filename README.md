@@ -1,5 +1,20 @@
 # NOTE4 移动工作助手
 
+[从 note4-mobile 下载 Windows 安装包](https://github.com/yunyi-zhao/note4-mobile/releases/latest/download/NOTE4MobileSetup.exe) · [从 note4-work 下载同一安装包](https://github.com/yunyi-zhao/note4-work/releases/latest/download/NOTE4MobileSetup.exe)
+
+工作版和移动版已合并。两个仓库同步发布同一份源码和同一个安装包，任选一处即可。只提供静音移动版，语言模型固定为 **DeepSeek V4.1 Flash（1214）**。Claude Code 页面只显示电脑上的会话状态。冰箱、天气、计时、朗读、联网查询和离线语音仍属于独立的家用助手。
+
+## 从旧版升级
+
+- **已装移动版**，在原电脑运行一次新安装包，或在 Ubuntu 仓库里执行 `git pull --ff-only && ./install.sh`。沿用原有共享数据文件夹，无需再装第二份。
+- **只装过工作版**，先通过原卸载程序卸载并保留数据。Ubuntu 用户在更新仓库前运行旧版 `./uninstall.sh`，不要加 `--remove-data`。安装新版时选一个新的共享数据文件夹。发现旧工作库后，按提示选择是否复制工作计划、待办和备忘。旧数据库保持不变。导入只接受标记为 `work` 的库，不复制密钥、配对信息和旧固件。首次导入后填 DeepSeek API key 并通过 USB 配对。
+- **两边都有数据**，请沿用现有的移动库。安装程序不会合并两套数据库，也不会覆盖 `note4.db`。双系统只在第一个系统导入一次，第二个系统选择同一个文件夹。
+- **旧设备**，工作固件可能仍会响铃。软件安装本身不会把旧工作固件换成移动固件。网页“总览”会提示未识别的固件，后端不会向它提供移动版无线更新。完全静音需要移动版静音固件。此次安装包沿用已发布的签名固件 `20261215.004724`。
+
+旧工作版默认数据库在 Windows 的 `%LOCALAPPDATA%\NOTE4Work\server\data\fridge.db` 或 Ubuntu 的 `~/.local/share/note4-work/server/data/fridge.db`。使用自定义路径时，Ubuntu 安装命令可加 `--import-work /path/to/fridge.db`。
+
+## 日常使用
+
 一台 NOTE4 黑白墨水屏跟着你的**双系统笔记本**走，只管三件事：**Claude Code 的工作状态**、**工作提醒**（包括工作计划）
 和**备忘录**。按住圆键说话就能记提醒、记备忘、问 Claude 做完没有；回复只显示在屏幕上。
 在办公室用，设备**完全不出声**：提醒到点和 Claude Code 提醒都只亮屏（提醒时指示灯闪），说话时也没有提示音，指示灯亮着就是在听。
@@ -16,7 +31,7 @@
 
 ### Windows
 
-从 [Releases](https://github.com/yunyi-zhao/note4-mobile/releases) 下载最新的 **NOTE4MobileSetup.exe**（约 40 MB，不用登录 GitHub），双击安装。
+从上方任一链接下载 **NOTE4MobileSetup.exe**（约 36 MB），双击安装。
 
 - 安装包是一个文件，自带 Python 和依赖，装的时候不用联网。
 - 没有数字签名：Windows 提示“已保护你的电脑”时，点“更多信息 → 仍要运行”。
@@ -55,8 +70,9 @@ cd note4-mobile
 
 ## 第一次用
 
-1. 打开 http://127.0.0.1:8781 →“设置”：填 AI 的 key（Claude 或 DeepSeek）和 DeepSeek 语音识别的 key，
-   选语音指令用的模型和思考力度（日常用 Claude Haiku 5.5 或 DeepSeek Flash 就够）。
+1. 打开 http://127.0.0.1:8781 →“设置”，填写一个 DeepSeek API key，供语音识别和指令共用。
+   语音和文字指令固定用 DeepSeek V4.1 Flash（1214），可以调整思考力度，日常建议选“不思考”或 low。
+   [官方模型名](https://api-docs.deepseek.com/zh-cn/updates/) 为 `deepseek-flash`，版本随服务端更新。
    key 存在共用的数据里，在一个系统里填了，另一个系统也有；不会存进设备。
    时区默认跟随笔记本；“对外地址”一般留空，要填的话 Windows 和 Ubuntu 各填各的。
 2. 用 USB 线把设备插到笔记本上 →“配对设备”页 → 确认 Wi-Fi 名称（默认是笔记本现在连的）→ 点“配对”。
@@ -65,7 +81,7 @@ cd note4-mobile
 3. 换地方（比如带去公司）：再插上 USB 配一次，填公司的 Wi-Fi。设备最多记 4 个 Wi-Fi，哪个在就连哪个。
    笔记本换了 IP 也没关系，设备按 `note4m-xxxxxx.local` 找它。
 
-设备要先刷过 NOTE4 通用固件（只刷一次）。之后的新固件跟着安装包走，后端启动后自动推给设备，设备下次同步时自己更新。
+设备要先装好 NOTE4 移动固件。只有已知的移动固件才会在同步时收到相应的更新。
 设备没配对时屏幕上显示 “PAIR WITH A COMPUTER”。
 
 ## 设备上的页面

@@ -218,7 +218,7 @@ class FakeDevice:
             self.received.append(line)
             cmd = line[6:]
             if cmd == "HELLO":
-                info = {"id": "note4-6ac32c", "fw": "20261201.232038", "paired": self.paired, "name": "",
+                info = {"id": "note4-abcdef", "fw": "20261201.232038", "paired": self.paired, "name": "",
                         "host": "", "wifi": self.wifi}
                 self.out += b"I (123) net: retrying\r\n\nNOTE4 INFO " + json.dumps(info).encode() + b"\n"
             elif cmd.startswith("PAIR "):
@@ -246,14 +246,14 @@ def fake_usb(monkeypatch):
 
 def test_pair_writes_token_address_and_wifi(work, fake_usb):
     info = pairing.pair("COM9", [("Office", "secret-pass")], 8780)
-    assert info["id"] == "note4-6ac32c"
+    assert info["id"] == "note4-abcdef"
     sent = json.loads(fake_usb.received[-1][len("NOTE4 PAIR "):])
     assert sent["token"] == db.get_setting("device_token")
     assert sent["host"] == "192.168.1.23" and sent["port"] == 8780
     assert sent["mdns"] == netinfo.mdns_host() and sent["mdns"].startswith("note4m-")
     assert sent["wifi"] == [{"ssid": "Office", "pass": "secret-pass"}]
     ev = db.recent_events(5)[0]
-    assert "note4-6ac32c" in ev["reply"] and "secret-pass" not in json.dumps(ev, ensure_ascii=False)
+    assert "note4-abcdef" in ev["reply"] and "secret-pass" not in json.dumps(ev, ensure_ascii=False)
 
 
 def test_pair_error_is_explained(fake_usb):
@@ -269,7 +269,7 @@ def test_pair_page_is_local_only(client, fake_usb):
     with TestClient(app, client=("192.168.1.50", 40000), base_url="http://192.168.1.10:8781") as lan:
         assert lan.get("/pair", params={"t": db.ensure_web_token()}, follow_redirects=True).status_code == 403
     r = client.get("/pair")
-    assert r.status_code == 200 and "note4-6ac32c" in r.text and "COM9" in r.text
+    assert r.status_code == 200 and "note4-abcdef" in r.text and "COM9" in r.text
 
 
 def test_pair_page_flow(client, fake_usb, monkeypatch):
@@ -277,10 +277,10 @@ def test_pair_page_flow(client, fake_usb, monkeypatch):
     r = client.post("/pair", data={"port": "COM9", "ssid": "Unknown-Net", "password": ""}, follow_redirects=False)
     assert r.status_code == 303 and "msg=" in r.headers["location"]  # 没密码、设备也没连过
     r = client.post("/pair", data={"port": "COM9", "ssid": "Home-2G", "password": ""}, follow_redirects=False)
-    assert r.status_code == 303 and "just=note4-6ac32c" in r.headers["location"]  # 设备记得这个 Wi-Fi：不发密码
+    assert r.status_code == 303 and "just=note4-abcdef" in r.headers["location"]  # 设备记得这个 Wi-Fi：不发密码
     assert json.loads(fake_usb.received[-1][len("NOTE4 PAIR "):])["wifi"] == []
     page = client.get(r.headers["location"])
-    assert "等 note4-6ac32c 连上" in page.text and 'http-equiv="refresh"' in page.text
+    assert "等 note4-abcdef 连上" in page.text and 'http-equiv="refresh"' in page.text
 
 
 # ---------------------------------------------------------------- 安装包里带的固件

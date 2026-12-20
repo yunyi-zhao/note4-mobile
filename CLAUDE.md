@@ -1,12 +1,8 @@
 # NOTE4 移动工作助手（开发说明）
 
-独立项目：一台 NOTE4（`note4-6ac32c`，开发电脑上插 COM4）跟着一台**双系统笔记本**（Windows + Ubuntu）走，
-只有三样功能：Claude Code 的工作状态、工作提醒（含工作计划，就是带日期 / 时间的待办）、备忘录；语音**只做输入**
-（DeepSeek 识别 → AI 理解 → 回复上屏），设备完全不出声。2026-12-14 从墨水屏助手的工作版复制代码起步，同一天按用户要求删掉了
-冰箱 / 小票、天气、计时 / 番茄钟、联网查询、朗读（TTS）、离线直连 DeepSeek、NFC、小程序接口、用语音开 Claude Code 会话。
-之后各自独立：
-**不要动**墨水屏助手（`Desktop\My Projects\墨水屏`）、它的工作版公开仓库 yunyi-zhao/note4-work 和那边已经发的 Release，
-也不要动开发电脑上 8780 端口的家用版后端和家里那台设备 `note4-6ac124`。
+工作版和移动版共用一个项目，公开仓库 yunyi-zhao/note4-mobile 和 yunyi-zhao/note4-work 同步发布同一份代码和安装包。
+保留移动版的双系统共享数据、静音、工作计划、提醒、备忘和 Claude Code 状态。语音只作输入，指令只用 DeepSeek Flash 1214。
+家用后端和家用设备独立运行。不要导入家用库，也不要在开发机安装程序、修改家用钩子或推送固件。
 
 ## 结构
 
@@ -47,11 +43,10 @@
   设 `CLAUDE_CONFIG_DIR=<临时目录>`，`setup.ps1 -Dest <临时> -Data <临时> -Port 8792 -KeepFastStartup -NoFirewall
   -NoAutostart -NoRegister -NoBrowser`，再 `uninstall.ps1 -RemoveData -Quiet`。测 Ubuntu：在 WSL 里假 HOME + 假的
   lsblk / findmnt / sudo / systemctl（2026-12-14 这样测过一整圈）。
-- 推送、发 Release 是对外的操作，等用户明确说了再做：`server\.venv\Scripts\python tools\release.py publish`
-  （先泄露检查）。仓库 yunyi-zhao/note4-mobile 一开始是私有的，2026-12-14 按用户要求改成**公开**（有链接的人都能看、
-  下载 Release；GitHub 没有“只给有链接的人”这一档），所以泄露检查比什么都重要。早期提交里留着开发电脑的用户目录
-  （`firmware/README.md`，只露出用户名 yunyi，和 GitHub 用户名一样，没有改写历史）。提交用 GitHub 的 noreply 邮箱，
-  提交说明里不加 Co-Authored-By / Claude-Session 行。
+- 两个公开仓库的 main 保留各自历史，发布时 Git 树、版本标签和安装包 SHA-256 必须一致。只构建一次安装包。
+  维护者从移动版工作树开发，使用项目的 publish_github.py 同步工作版镜像。推送前运行 tools/release.py check。
+  提交使用 GitHub noreply 邮箱，不添加会话或共同作者记录。推送和发布需要用户明确授权。
+- 每次新增签名移动固件时把版本登记到 server/app/ota.py 的 MOBILE_FIRMWARE。不能向旧工作固件推送。
 - 仓库里不能出现开发电脑的用户目录、key、令牌、家里的 Wi-Fi、私钥（`release.py check` 会查）。
 
 ## 安全（2026-12-15 仓库公开后做的一轮，别改回去）

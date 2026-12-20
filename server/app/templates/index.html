@@ -73,6 +73,9 @@
       电量 {{ dv.battery if dv.battery is not none else '?' }}%{% if dv.charging %} · 充电中{% endif %}
       {% if dv.rssi is not none %} · Wi-Fi {{ dv.rssi }} dBm{% endif %}
       {% if dv.firmware %} · 固件 {{ dv.firmware }}{% endif %} · {{ dv.ip or '' }}</p>
+      {% if not mobile_firmware(dv.firmware) %}
+      <p class="muted">未识别为移动固件，已停用无线更新。旧工作固件可能仍会响铃，静音需要设备使用移动固件。</p>
+      {% endif %}
     {% endfor %}
   </div>
 </div>

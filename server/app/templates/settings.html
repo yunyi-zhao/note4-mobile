@@ -4,38 +4,25 @@
 <form method="post" action="/settings/ai">
 <div class="card">
   <h2>AI 和语音输入</h2>
+  <p style="margin-top:0">模型固定为 <b>{{ ai_tasks[0].models[0].label }}</b>。可分别设置思考力度。</p>
   <table class="ai-tasks" style="margin-bottom:10px">
-    <tr><th>做什么</th><th>用哪个模型</th><th>思考力度</th><th></th></tr>
+    <tr><th>任务</th><th>思考力度</th><th>说明</th></tr>
     {% for t in ai_tasks %}
     <tr>
-      <td style="white-space:nowrap"><b>{{ t.label }}</b></td>
-      <td><select name="{{ t.key }}_model" data-task="{{ t.key }}">{% for m in t.models %}<option value="{{ m.value }}" {% if m.value == t.model %}selected{% endif %}>{{ m.label }}</option>{% endfor %}</select></td>
-      <td><select style="min-width:110px" name="{{ t.key }}_effort" data-efforts='{{ t.efforts|tojson }}'>{% for e in t.efforts[t.model] %}<option value="{{ e.value }}" {% if e.value == t.effort %}selected{% endif %}>{{ e.label }}</option>{% endfor %}</select></td>
+      <td><label for="{{ t.key }}_effort"><b>{{ t.label }}</b></label></td>
+      <td><select id="{{ t.key }}_effort" name="{{ t.key }}_effort">
+        {% for e in t.efforts[t.model] %}<option value="{{ e.value }}" {% if e.value == t.effort %}selected{% endif %}>{{ e.label }}</option>{% endfor %}
+      </select></td>
       <td class="muted" style="font-size:13px">{{ t.hint }}</td>
     </tr>
     {% endfor %}
-    <tr><td style="white-space:nowrap"><b>语音识别</b></td><td>DeepSeek（只有它有）</td><td>—</td><td class="muted" style="font-size:13px">一定要填 DeepSeek key；AI 选 Claude 时，DeepSeek 就只管把话听成文字。这个版本不朗读，回复只显示在墨水屏上。</td></tr>
+    <tr><td><b>语音识别</b></td><td>—</td><td class="muted" style="font-size:13px">识别后只在屏幕上显示回复。</td></tr>
   </table>
-  <script>
-  // 换模型时，思考力度只列这个模型支持的（原来选的还在就保留，否则 low）
-  document.querySelectorAll('table.ai-tasks select[data-task]').forEach(ms => {
-    const es = ms.closest('tr').querySelector('select[data-efforts]');
-    const map = JSON.parse(es.dataset.efforts);
-    ms.addEventListener('change', () => {
-      const keep = es.value, list = map[ms.value] || [];
-      es.innerHTML = '';
-      list.forEach(e => es.add(new Option(e.label, e.value)));
-      es.value = list.some(e => e.value === keep) ? keep : (list.some(e => e.value === 'low') ? 'low' : list[0].value);
-    });
-  });
-  </script>
   <div class="row">
-    <label style="flex:1 1 300px">Anthropic API key（用 Claude 时需要）　<b>{{ anthropic_status }}</b>
-      <input type="password" name="anthropic_api_key" autocomplete="off" placeholder="sk-ant-…，留空不修改"></label>
-    <label style="flex:1 1 300px">DeepSeek API key（语音识别一定要；AI 选 DeepSeek 时也用它）　<b>{{ deepseek_status }}</b>
+    <label style="flex:1 1 300px">DeepSeek API key　<b>{{ deepseek_status }}</b>
       <input type="password" name="deepseek_api_key" autocomplete="off" placeholder="sk-…，留空不修改"></label>
   </div>
-  <p class="muted" style="font-size:13px">key 只保存在数据库里（Windows 和 Ubuntu 共用的数据文件夹），不会存进设备。Claude 用结构化输出；DeepSeek 走它的 Anthropic 兼容接口（不思考时强制调用工具，思考时让它自己调用）。思考力度越高越准也越慢、越贵；Opus 5.5 和 Fable 5.2 不能不思考。语音只管三件事：记工作提醒和计划、记备忘、问 Claude Code 的情况。</p>
+  <p class="muted" style="font-size:13px">语音识别和指令共用这一个密钥，保存在 Windows 和 Ubuntu 共用的数据库里，不会存进设备。</p>
   <button type="submit">保存</button>
   <span class="muted">　</span>
   <button type="submit" class="ghost" formaction="/settings/test-ai">测试 AI 连接（一次很小的调用）</button>
@@ -95,7 +82,6 @@ function drop(e, box) {
   </table>
   <form method="post" action="/settings/rotate-web-token" style="display:inline" data-confirm="换一个手机访问地址？以前的链接和手机上的登录都会作废。" onsubmit="return confirm(this.dataset.confirm)"><button class="ghost" type="submit">换一个手机访问地址</button></form>
   <p class="muted" style="font-size:13px">设备用 USB 线插到这台电脑上，到 <a href="/pair">配对设备</a> 页点“配对”。Windows 和 Ubuntu 用的是同一个数据文件夹，配对密钥和 mDNS 名两边一样，所以只要在其中一个系统里配对一次。</p>
-  <form method="post" action="/settings/clear/anthropic_api_key" style="display:inline"><button class="danger" type="submit">清除 Anthropic key</button></form>
   <form method="post" action="/settings/clear/deepseek_api_key" style="display:inline"><button class="danger" type="submit">清除 DeepSeek key</button></form>
 </div>
 {% endblock %}

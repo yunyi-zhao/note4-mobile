@@ -34,7 +34,7 @@ def test_cross_site_writes_are_refused(client):
     assert client.post("/todos", data=form, headers={"Origin": "http://evil.example"}).status_code == 403
     assert client.post("/todos", data=form, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert client.post("/todos", data=form, headers={"Origin": "null"}).status_code == 403
-    assert client.post("/settings/clear/anthropic_api_key", headers={"Origin": "http://evil.example"}).status_code == 403
+    assert client.post("/settings/clear/deepseek_api_key", headers={"Origin": "http://evil.example"}).status_code == 403
     assert client.post("/pair", data={"port": "COM3"}, headers={"Origin": "http://evil.example"}).status_code == 403
     # 同源的浏览器请求、不带 Origin 的（curl、钩子）照常
     ok = {"Origin": "http://127.0.0.1:8781", "Sec-Fetch-Site": "same-origin"}

@@ -1,6 +1,5 @@
 # 后端运行需要的包（工作版安装脚本只装这些）。开发和家里电脑上的控制台见 requirements.txt
 Jinja2==3.1.6
-anthropic==2.14.0
 fastapi==0.165.0
 httpx==0.29.0
 lunardate==0.3.1

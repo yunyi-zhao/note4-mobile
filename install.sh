@@ -2,6 +2,7 @@
 # NOTE4 移动工作助手：装在双系统笔记本的 Ubuntu 上。在仓库文件夹里运行：
 #   ./install.sh                                   # 会问数据文件夹（和 Windows 共用）
 #   ./install.sh --data /mnt/windows/NOTE4Mobile   # 直接指定
+#   ./install.sh --import-work /path/to/fridge.db   # 旧工作版首次导入，限新数据目录
 # 其他参数：--port 8781   --no-fstab（不写 /etc/fstab，分区要自己挂好）   -y（都按默认，不问）
 # 升级：git pull && ./install.sh（沿用上次的数据文件夹和端口，数据保留）。
 #
@@ -16,15 +17,17 @@ set -euo pipefail
 
 PORT=""
 DATA=""
+IMPORT_WORK=""
 NO_FSTAB=0
 YES=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --port) PORT="$2"; shift 2 ;;
+        --import-work) IMPORT_WORK="$2"; shift 2 ;;
         --data) DATA="$2"; shift 2 ;;
         --no-fstab) NO_FSTAB=1; shift ;;
         -y|--yes) YES=1; shift ;;
-        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
         *) echo "不认识的参数：$1（./install.sh --help）"; exit 1 ;;
     esac
 done
@@ -68,6 +71,9 @@ if [ -f "$CONF" ]; then
     # shellcheck disable=SC1090
     . "$CONF"
 fi
+if [ -z "$DATA" ] && [ -n "$SAVED_DATA" ] && [ ! -f "$SAVED_DATA/$MARKER" ]; then
+    die "原移动数据目录未就绪，请检查挂载点。不会创建空数据库。"
+fi
 DATA="${DATA:-$SAVED_DATA}"
 PORT="${PORT:-${SAVED_PORT:-8781}}"
 
@@ -95,6 +101,8 @@ fi
 [ -x "$PY" ] || uv venv --python 3.12 "$SERVER/.venv"
 # 依赖按 requirements-lock.txt 装：每个包（包括间接依赖）的版本和 SHA-256 都定死，PyPI 上被换了包也装不进来
 
+uv pip install --python "$PY" --require-hashes -r "$SERVER/requirements-lock.txt"
+
 # ---------------------------------------------------------------- 数据文件夹（和 Windows 共用）
 # 把 NTFS 分区 $1 写进 /etc/fstab（开机自动挂载）并挂好。输出挂载点。
 fstab_mount() {
@@ -103,6 +111,10 @@ fstab_mount() {
     label="$(lsblk -no LABEL "$dev" | head -n1)"
     [ -n "$uuid" ] || die "$dev 没有 UUID，没法写进 /etc/fstab"
     # UUID=… / UUID="…" / /dev/disk/by-uuid/… / 设备名 都算已经写过（不要重复挂载）
+    mp="$(awk -v uuid="$uuid" -v dev="$dev" '
+        $1 == "UUID=" uuid || $1 == "UUID=\"" uuid "\"" || $1 == "/dev/disk/by-uuid/" uuid || $1 == dev {
+            gsub(/\\040/, " ", $2); print $2; exit
+        }' "$FSTAB")"
     if [ -n "$mp" ]; then
         echo "$FSTAB 里已经有这个分区：挂在 $mp" >&2
     else
@@ -191,6 +203,17 @@ case "$(findmnt -rno FSTYPE -T "$DATA" 2>/dev/null || findmnt -rno FSTYPE -T "$(
 esac
 out="$("$PY" "$SERVER/run_server.py" --init-data "$DATA")" || die "数据文件夹用不了：$out"
 echo "数据文件夹：$DATA"
+legacy="${XDG_DATA_HOME:-$HOME/.local/share}/note4-work/server"
+if [ -f "$legacy/run_server.py" ]; then
+    warn "检测到旧工作版，请先卸载旧工作版并保留数据，避免两个后端同时运行。"
+fi
+if [ -z "$IMPORT_WORK" ] && [ -f "$legacy/data/fridge.db" ] && [ ! -e "$DATA/note4.db" ] &&
+    yes_no "从旧工作版复制计划、待办和备忘？保留原库，不复制密钥和配对信息" n; then
+    IMPORT_WORK="$legacy/data/fridge.db"
+fi
+if [ -n "$IMPORT_WORK" ]; then
+    "$PY" "$SERVER/run_server.py" --import-work "$IMPORT_WORK" --data "$DATA" || die "导入失败，原数据库保留"
+fi
 mkdir -p "$CONF_DIR"
 printf 'SAVED_DATA=%q\nSAVED_PORT=%q\n' "$DATA" "$PORT" > "$CONF"
 
@@ -252,6 +275,6 @@ printf '\033[32m后端在运行：http://127.0.0.1:%s\033[0m\n' "$PORT"
 if command -v ufw >/dev/null 2>&1 && sudo -n ufw status 2>/dev/null | grep -q "Status: active"; then
     echo "ufw 防火墙开着：sudo ufw allow from 192.168.0.0/16 to any port $PORT proto tcp（按你的局域网网段改）"
 fi
-echo "接下来：网页“设置”里填 AI 的 key 和 DeepSeek 语音识别的 key（和 Windows 共用一份数据的话已经填过了）。"
+echo "接下来：网页“设置”里填 DeepSeek API key（语音与指令共用，和 Windows 共用一份数据的话已经填过了）。"
 echo "设备在 Windows 里配对过就不用再配；还没配过的话，用 USB 线插上设备，在“配对设备”页点配对。"
 command -v xdg-open >/dev/null 2>&1 && xdg-open "http://127.0.0.1:$PORT/" >/dev/null 2>&1 || true

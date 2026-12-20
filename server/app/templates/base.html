@@ -68,7 +68,7 @@ code { background:var(--bg); padding:1px 5px; border-radius:4px; }
 <main>
 {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
 {% if not keys_ok and tab != 'settings' %}
-<div class="card" style="border-color:var(--warn)"><b>还没配置 API key。</b> 语音输入需要 AI（Claude 或 DeepSeek）和 DeepSeek 语音识别的 key，请先到 <a href="/settings">设置</a> 填写。网页上手动管理不需要 key。</div>
+<div class="card" style="border-color:var(--warn)"><b>还没配置 DeepSeek API key。</b> 语音和文字指令需要这个密钥，请先到 <a href="/settings">设置</a> 填写。网页上手动管理不需要 key。</div>
 {% endif %}
 {% block content %}{% endblock %}
 </main>

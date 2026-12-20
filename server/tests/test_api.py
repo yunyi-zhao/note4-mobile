@@ -76,7 +76,7 @@ def test_voice_pipeline_with_mocks(client, device_headers, monkeypatch):
         return AssistantResult(
             todos=[TodoOp(action="add", title="评审会", due_date=tomorrow, due_time="15:00", remind=True)],
             memos=[MemoOp(action="add", title="测试服务器", body="地址 10.0.0.8")],
-            show="todos", reply="好的，明天下午三点提醒你，地址也记下了。"), "claude-haiku-5-5"
+            show="todos", reply="好的，明天下午三点提醒你，地址也记下了。"), "deepseek-flash"
 
     monkeypatch.setattr(deepseek, "transcribe", fake_asr)
     monkeypatch.setattr(llm, "structured", fake_structured)
@@ -137,16 +137,19 @@ def test_web_pages_forms_and_lan_auth(client, device_headers):
 
 
 def test_settings_ai_and_general(client):
-    r = client.post("/settings/ai", data={"assistant_model": "claude-opus-5-5", "assistant_effort": "off",
-                                          "anthropic_api_key": "sk-ant-test-1234567890abcd", "deepseek_api_key": ""},
+    r = client.post("/settings/ai", data={"assistant_model": "claude-opus-5-5", "assistant_effort": "xhigh",
+                                          "anthropic_api_key": "old-key", "deepseek_api_key": "example-test-abcd"},
                     follow_redirects=False)
-    assert ai_models.choice("assistant") == ("claude-opus-5-5", "low")  # Opus 不能不思考，换成默认的 low
-    assert "Opus 5.5 不支持" in unquote(r.headers["location"])
-    client.post("/settings/ai", data={"assistant_model": "deepseek-v4-pro", "assistant_effort": "high"})
-    assert llm.provider() == "deepseek" and ai_models.choice("assistant") == ("deepseek-v4-pro", "high")
+    assert ai_models.choice("assistant") == ("deepseek-flash", "low")
+    assert "不支持" in unquote(r.headers["location"])
+    assert not db.get_setting("anthropic_api_key")
+    client.post("/settings/ai", data={"assistant_effort": "high"})
+    assert ai_models.choice("assistant") == ("deepseek-flash", "high")
     page = client.get("/settings").text
-    assert 'name="assistant_model"' in page and "Claude Fable 5.2" in page
-    assert "abcd" in page and "sk-ant-test-1234567890abcd" not in page
+    assert 'name="assistant_model"' not in page and 'name="assistant_effort"' in page
+    assert "DeepSeek V4.1 Flash（1214）" in page and "anthropic" not in page.lower()
+    assert "abcd" in page and "example-test-abcd" not in page
+    assert "还没配置" not in client.get("/").text
     for gone in ("朗读音色", "联网查询", "天气地点", "番茄钟", "小票", "offline_deepseek_key"):
         assert gone not in page, gone
     client.post("/settings/general", data={"timezone": "Asia/Shanghai", "time_format": "12",

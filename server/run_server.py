@@ -3,6 +3,7 @@ Windows 是“启动”文件夹里的快捷方式（pythonw，不开窗口）�
 
   python run_server.py [--port 8781] [--data <数据文件夹>]
   python run_server.py --init-data <数据文件夹>     # 安装脚本用：建文件夹、放标记文件、检查能不能写
+  python run_server.py --import-work <旧工作库> --data <新数据文件夹>  # 仅导入待办、计划和备忘
   python run_server.py --remove-data <数据文件夹>   # 卸载脚本用：只删我们写的文件，文件夹空了才删文件夹
   浏览器打开 http://127.0.0.1:8781
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sqlite3
 import sys
 import time
 import uuid
@@ -159,6 +161,20 @@ def main() -> int:
         why = init_data_dir(Path(init).expanduser())
         print(why or f"OK {Path(init).expanduser()}")
         return 1 if why else 0
+    if "--import-work" in sys.argv:
+        from app.import_work import import_work
+
+        source, data_dir = _arg("--import-work"), _arg("--data")
+        if not source or not data_dir:
+            print("需要 --import-work <工作版数据库> --data <新数据文件夹>")
+            return 1
+        try:
+            todos, memos = import_work(Path(source).expanduser(), Path(data_dir).expanduser())
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            print(f"导入失败：{exc}")
+            return 1
+        print(f"已导入 {todos} 项待办和计划、{memos} 条备忘，请在设置页填写 DeepSeek API key 并重新配对。")
+        return 0
     remove = _arg("--remove-data")
     if remove:  # 卸载脚本用
         print(remove_data_dir(Path(remove).expanduser()))

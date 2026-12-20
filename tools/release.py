@@ -1,18 +1,19 @@
-"""NOTE4 移动工作助手的发布工具（GitHub 公开仓库 yunyi-zhao/note4-mobile）。
+"""NOTE4 移动工作助手的发布工具（note4-mobile 和 note4-work 同步发布）。
 
   python tools/release.py check                 # 泄露检查：仓库里的文件
   python tools/release.py bundle [--firmware X] # 把编译好的通用固件放进 server/bundled_firmware（要提交进仓库，Ubuntu 安装用）
   python tools/release.py exe                   # 打 Windows 安装程序 → dist/（同 tools/build_exe.py）
-  python tools/release.py publish [--notes ...] # 检查 → 推送 main → 发 Release（附 NOTE4MobileSetup.exe，代码比 exe 新就重打）
+  python tools/release.py publish [--notes ...] # 核对两个 main → 同时发布一份安装包
 
 推送和发 Release 是对外的操作：等用户说了再运行 publish。提交说明里不加 Claude 的共同作者行（publish 会检查）。
-仓库第一次推送时用 gh 建仓库（2026-12-14 起是公开的：有链接的人都能看、下载 Release）。
+两个仓库都是公开仓库。先同步两个 main，再执行 publish。
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package as pk  # noqa: E402
 
-REMOTE = "yunyi-zhao/note4-mobile"
+REPOS = ("yunyi-zhao/note4-mobile", "yunyi-zhao/note4-work")
 EXE_NAME = "NOTE4MobileSetup.exe"
 STAGE = Path(r"C:\dev\note4\mobile-exe") / "release"
 
@@ -61,6 +62,7 @@ def bundle(fw_path: Path) -> str:
 
 def _newest_source() -> float:
     paths = [src for src, _ in pk.server_files()] + list((pk.INSTALLER / "exe").iterdir())
+    paths += [pk.SERVER / "requirements-lock.txt", pk.REPO / "tools" / "build_exe.py"]
     return max(p.stat().st_mtime for p in paths)
 
 
@@ -84,47 +86,57 @@ def _trailer_free() -> None:
         raise SystemExit("提交说明里有 Claude 的共同作者 / 会话行：先改掉（GitHub 会把它列进贡献者）")
 
 
-def ensure_remote() -> None:
-    if git("remote", "get-url", "origin", check_rc=False).returncode == 0:
-        return
-    exists = run(["gh", "repo", "view", REMOTE, "--json", "visibility", "-q", ".visibility"], check_rc=False)
-    if exists.returncode != 0:
-        run(["gh", "repo", "create", REMOTE, "--public", "--description", "NOTE4 移动工作助手（双系统笔记本）"])
-        print(f"已建公开仓库 https://github.com/{REMOTE}")
-    git("remote", "add", "origin", f"https://github.com/{REMOTE}.git")
-
-
-def publish(notes: str) -> None:
+def publish(notes: str, installer: Path | None = None) -> None:
+    """只对两个 main 已经指向同一源码树的版本发布，安装包只构建一次。"""
     if git("status", "--porcelain").stdout.strip():
         raise SystemExit("还有没提交的改动：先提交")
     check()
     _trailer_free()
-    exe = ensure_exe()
-    ensure_remote()
-    git("push", "-q", "-u", "origin", "main")
-    print(f"已推送 https://github.com/{REMOTE}")
-    STAGE.mkdir(parents=True, exist_ok=True)
-    asset = STAGE / EXE_NAME
-    shutil.copy2(exe, asset)
+    local_tree = git("rev-parse", "HEAD^{tree}").stdout.strip()
+    heads = {}
+    for repo in REPOS:
+        result = run(["gh", "api", f"repos/{repo}/commits/main", "--jq", "[.sha,.commit.tree.sha] | @tsv"])
+        head, tree = result.stdout.split()
+        if tree != local_tree:
+            raise SystemExit(f"{repo} 的 main 与本地源码不同，请先同步两个仓库")
+        heads[repo] = head
+    if installer is None:
+        exe = ensure_exe()
+        STAGE.mkdir(parents=True, exist_ok=True)
+        installer = STAGE / EXE_NAME
+        shutil.copy2(exe, installer)
+    if installer.name != EXE_NAME or installer.stat().st_mtime < _newest_source():
+        raise SystemExit("请重新构建 NOTE4MobileSetup.exe")
     version = pk.check_firmware(pk.bundled_firmware().read_bytes())
     tag = time.strftime("v%Y.%m.%d-%H%M")
-    digest = hashlib.sha256(asset.read_bytes()).hexdigest()
-    body = (f"**Windows**：下载 `{EXE_NAME}` 双击安装（自带 Python，装的时候不用联网；没有签名，"
-            "Windows 提示“已保护你的电脑”时点“更多信息 → 仍要运行”）。\n\n"
-            f"安装包的 SHA-256：`{digest}`（只从这个页面下载；别人转发的 exe 先在 PowerShell 里 "
-            f"`Get-FileHash {EXE_NAME}` 对一下）\n\n"
-            "**Ubuntu**：`git clone` 这个仓库后运行 `./install.sh`，数据文件夹选和 Windows 同一个，见 README。\n\n"
-            f"带的设备固件：{version}（后端启动后自动推给设备）。")
+    digest = hashlib.sha256(installer.read_bytes()).hexdigest()
+    body = (f"**Windows** 下载 `{EXE_NAME}`。离线安装包自带 Python，未做 Windows 代码签名。\n\n"
+            "**Ubuntu** 从任一仓库获取源码后执行 `./install.sh`。两个系统使用同一数据文件夹。\n\n"
+            f"安装包 SHA-256 为 `{digest}`。\n\n"
+            f"内含移动固件 `{version}`。仅已知移动固件接收自动更新，旧工作固件不会自动切换。")
     if notes:
         body = notes.strip() + "\n\n" + body
-    run(["gh", "release", "create", tag, str(asset), "--repo", REMOTE, "--target", "main",
-         "--title", f"NOTE4 移动工作助手 {tag[1:]}", "--notes", body])
-    print(f"已发布 https://github.com/{REMOTE}/releases/tag/{tag}（{asset.stat().st_size / 1048576:.1f} MB）")
+    # 两份草稿都完成上传并核对 SHA-256 后，才将它们设为最新版。
+    print(f"准备发布 {tag} / {digest}", flush=True)
+    for repo, head in heads.items():
+        run(["gh", "release", "create", tag, str(installer), "--repo", repo, "--target", head, "--draft",
+             "--title", f"NOTE4 移动工作助手 {tag[1:]}", "--notes", body])
+        info = json.loads(run(["gh", "release", "view", tag, "--repo", repo, "--json",
+                               "databaseId,isDraft,targetCommitish"]).stdout)
+        assets = json.loads(run(["gh", "api", f"repos/{repo}/releases/{info['databaseId']}/assets"]).stdout)
+        if (not info["isDraft"] or info["targetCommitish"] != head or len(assets) != 1
+                or assets[0]["name"] != EXE_NAME or assets[0].get("digest") != "sha256:" + digest):
+            raise SystemExit(f"{repo} 发布草稿未通过一致性检查")
+        print(f"{repo} 草稿校验通过", flush=True)
+    for repo in heads:
+        run(["gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--latest"])
+        print(f"已发布 https://github.com/{repo}/releases/tag/{tag}", flush=True)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("action", choices=("check", "bundle", "exe", "publish"))
+    ap.add_argument("--installer", type=Path, help="已在本地解包核验的 NOTE4MobileSetup.exe")
     ap.add_argument("--firmware", type=Path, default=pk.DEFAULT_FW)
     ap.add_argument("--notes", default="", help="Release 说明（写在最前面）")
     args = ap.parse_args()
@@ -135,7 +147,7 @@ def main() -> int:
     elif args.action == "exe":
         print(ensure_exe())
     else:
-        publish(args.notes)
+        publish(args.notes, args.installer)
     return 0
 
 

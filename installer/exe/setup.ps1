@@ -8,10 +8,11 @@
 #   -Dest <目录>     程序装到哪（默认 %LOCALAPPDATA%\NOTE4Mobile）
 #   -Data <目录>     共用的数据文件夹（不给就问；升级时沿用上次的）
 #   -Port 8781       后端端口
+#   -ImportWork <文件>  旧工作版的 fridge.db，只导入到全新的移动库
 #   -KeepFastStartup 不关快速启动
 #   -NoHooks -NoFirewall -NoAutostart -NoStart -NoRegister -NoBrowser   跳过对应步骤（测试用）
 param([string]$Dest = (Join-Path $env:LOCALAPPDATA 'NOTE4Mobile'), [string]$Data = '', [int]$Port = 8781,
-      [switch]$KeepFastStartup,
+      [string]$ImportWork = '', [switch]$KeepFastStartup,
       [switch]$NoHooks, [switch]$NoFirewall, [switch]$NoAutostart, [switch]$NoStart, [switch]$NoRegister,
       [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
@@ -51,9 +52,17 @@ if (-not (Test-Path $payload)) { Fail "找不到 payload.zip" }
 
 # ---------------------------------------------------------------- 数据文件夹
 Step "数据文件夹（Windows 和 Ubuntu 共用）"
-if (-not $Data -and (Test-Path $conf)) {
-    try { $Data = (Get-Content $conf -Raw | ConvertFrom-Json).data } catch { $Data = '' }
-    if ($Data) { Write-Host "沿用上次的：$Data" }
+if (Test-Path -LiteralPath $conf) {
+    try { $saved = Get-Content -LiteralPath $conf -Raw -Encoding UTF8 | ConvertFrom-Json }
+    catch { Fail "读不到原安装配置 $conf，请先核对数据目录" }
+    if (-not $PSBoundParameters.ContainsKey('Port') -and $saved.port) { $Port = [int]$saved.port }
+    if (-not $Data) {
+        $Data = $saved.data
+        if (-not $Data -or -not (Test-Path -LiteralPath (Join-Path $Data '.note4-data') -PathType Leaf)) {
+            Fail "原移动数据目录未就绪，请检查共享盘。不会创建空数据库。"
+        }
+        Write-Host "沿用上次的：$Data"
+    }
 }
 if (-not $Data) {
     $default = Default-DataDir
@@ -72,6 +81,21 @@ if ((Test-Path $Data) -and -not (Test-Path (Join-Path $Data '.note4-data'))) {
 $drive = [IO.Path]::GetPathRoot($Data)
 $fs = (Get-Volume -FilePath $drive -ErrorAction SilentlyContinue).FileSystem
 if ($fs -and $fs -ne 'NTFS') { Write-Warning "$drive 是 $fs，不是 NTFS：Ubuntu 可能读写不了，双系统共用数据要放在 NTFS 分区上。" }
+
+$legacy = Join-Path $env:LOCALAPPDATA 'NOTE4Work\server\data\fridge.db'
+$mobileDb = Join-Path $Data 'note4.db'
+if ((Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'NOTE4Work\server\run_server.py'))) {
+    Write-Warning '检测到旧工作版。请先卸载旧工作版并保留数据，避免两个后端同时运行。'
+}
+if (-not $ImportWork -and (Test-Path -LiteralPath $legacy -PathType Leaf) -and
+    -not (Test-Path -LiteralPath $mobileDb)) {
+    $answer = Read-Host '从旧工作版复制计划、待办和备忘吗？保留原库，不复制密钥和配对信息 [y/N]'
+    if ($answer -match '^(y|yes|是)$') { $ImportWork = $legacy }
+}
+if ($ImportWork) {
+    if (Test-Path -LiteralPath $mobileDb) { Fail '移动数据库已存在，不能覆盖' }
+    if (-not (Test-Path -LiteralPath $ImportWork -PathType Leaf)) { Fail '找不到旧工作版数据库' }
+}
 
 # ---------------------------------------------------------------- 程序
 Step "停掉正在运行的旧版本（如果有）"
@@ -108,6 +132,10 @@ icacls $Data /inheritance:r /grant:r "*$($me.User.Value):(OI)(CI)F" "*S-1-5-18:(
 if ($LASTEXITCODE -ne 0) { Write-Warning "没能把数据文件夹设成只有你能访问（icacls $LASTEXITCODE）" }
 $global:LASTEXITCODE = 0
 Write-Host "数据文件夹：$Data（只有你的账户能访问）"
+if ($ImportWork) {
+    & $py -s -E -X utf8 (Join-Path $server 'run_server.py') --import-work $ImportWork --data $Data
+    if ($LASTEXITCODE -ne 0) { Fail '旧工作版导入失败，原数据库保留。' }
+}
 @{ data = $Data; port = $Port; version = $version } | ConvertTo-Json | Set-Content -Path $conf -Encoding UTF8
 
 if (-not $NoHooks) {
@@ -225,7 +253,7 @@ if (-not $NoStart) {
     Write-Host "后端在运行：http://127.0.0.1:$Port" -ForegroundColor Green
     Write-Host ""
     Write-Host "接下来："
-    Write-Host "  1. 网页「设置」里填 AI 的 key 和 DeepSeek 语音识别的 key（Ubuntu 那边共用，不用再填）。"
+    Write-Host "  1. 网页「设置」里填 DeepSeek API key（语音与指令共用，Ubuntu 那边共用，不用再填）。"
     Write-Host "  2. 用 USB 线把设备插到这台电脑上，在「配对设备」页点「配对」。Ubuntu 那边不用再配。"
     Write-Host "  3. Ubuntu：git clone 仓库后 ./install.sh，数据文件夹选这一个（$Data 所在分区挂载后的路径）。"
     if (-not $NoBrowser) { Start-Process "http://127.0.0.1:$Port/pair" }

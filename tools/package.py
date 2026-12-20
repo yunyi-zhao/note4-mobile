@@ -48,7 +48,9 @@ def server_files() -> Iterator[tuple[Path, str]]:
 
 def bundled_firmware() -> Path | None:
     bins = sorted(BUNDLE_DIR.glob("*.bin")) if BUNDLE_DIR.is_dir() else []
-    return bins[-1] if bins else None
+    if len(bins) > 1 or (bins and not bins[0].name.startswith("note4-mobile-")):
+        raise SystemExit("只允许打包一份移动固件")
+    return bins[0] if bins else None
 
 
 def home_firmware_secrets() -> list[bytes]:
@@ -88,7 +90,7 @@ def _db_secrets(path: Path) -> list[bytes]:
     conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
     try:
         rows = conn.execute("SELECT value FROM settings WHERE key IN ('anthropic_api_key', 'deepseek_api_key', "
-                            "'offline_deepseek_key', 'device_token')").fetchall()
+                            "'offline_deepseek_key', 'device_token', 'web_token')").fetchall()
     except sqlite3.Error:
         rows = []
     finally:

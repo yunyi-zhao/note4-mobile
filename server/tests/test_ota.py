@@ -101,11 +101,11 @@ def test_publish_keeps_only_latest_and_offers_only_newer(temp_db):
 
 def test_config_offers_firmware_and_download_counts(client, device_headers):
     from app import db, ota
-    data = fake_bin("20261129.193015")
+    data = fake_bin("20261215.004724")
     ota.publish(data)
-    old = {**device_headers, "X-Fw": "20261129.180000"}
+    old = {**device_headers, "X-Fw": "20261214.232413"}
     cfg = client.get("/api/device/config", headers=old).json()
-    assert cfg["ota"]["version"] == "20261129.193015"
+    assert cfg["ota"]["version"] == "20261215.004724"
 
     assert client.get(cfg["ota"]["url"]).status_code == 401                      # 要设备令牌
     assert client.get("/api/device/firmware/20261129.000000", headers=old).status_code == 404
@@ -114,11 +114,11 @@ def test_config_offers_firmware_and_download_counts(client, device_headers):
     assert r.headers["content-length"] == str(len(data))
     assert db.get_int_setting("ota_downloads", 0) == 1
 
-    new = {**device_headers, "X-Fw": "20261129.193015"}
+    new = {**device_headers, "X-Fw": "20261215.004724"}
     assert client.get("/api/device/config", headers=new).json()["ota"] is None
-    assert db.get_setting("ota_done") == "20261129.193015"
+    assert db.get_setting("ota_done") == "20261215.004724"
     events = [e["reply"] for e in db.recent_events(10) if e["source"] == "ota"]
-    assert any("已更新到固件 11-29 19:30" in e for e in events)
+    assert any("已更新到固件 12-15 00:47" in e for e in events)
     assert any("开始下载固件" in e for e in events)
 
 
